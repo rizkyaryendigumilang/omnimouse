@@ -49,4 +49,10 @@ def main():
     root.mainloop()
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:
+        import traceback
+        base_dir = os.path.dirname(sys.executable if getattr(sys, 'frozen', False) else os.path.abspath(__file__))
+        with open(os.path.join(base_dir, "crash.log"), "w", encoding="utf-8") as f:
+            f.write(traceback.format_exc())

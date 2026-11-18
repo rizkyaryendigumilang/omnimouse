@@ -1,9 +1,9 @@
 """
-OmniMouse Studio — Modern Professional Native GUI
+OmniMouse Studio — Modern Professional Native GUI (Apple & macOS Sequoia Design System)
 Crafted adhering to:
-- Apple Design Guidelines: Sidebar navigation, inset grouped cards, SF-style typography hierarchy, tactile toggle switches, spatial restraint.
-- Kill AI Slop: No gratuitous gradients, no emoji spam, quiet functional palette, high contrast, clean hierarchy.
-- Ponytail: Zero external bloat, lightweight pure Tkinter + Windows 11 DWM dark titlebar (<10 MB RAM).
+- Apple Design Guidelines: macOS System Settings sidebar layout, inset grouped cards, tactile AppleToggle, native dark titlebar.
+- Kill AI Slop: Zero emoji clutter, zero neon gradients, quiet functional dark palette, clean typographic hierarchy.
+- Ponytail: 100% pure standard library Tkinter + Windows ctypes, zero external dependencies, ultra-low RAM footprint (<10 MB).
 - AI Engineering Team: Strict state management, flawless backward compatibility with all 24 XMBC profiles & modules.
 """
 
@@ -12,25 +12,29 @@ import os
 import ctypes
 from ctypes import c_int, byref, sizeof
 import tkinter as tk
-from tkinter import ttk, simpledialog, messagebox
+from tkinter import simpledialog, messagebox
 import config
 
 # =============================================================================
-# DESIGN SYSTEM TOKENS (macOS Sequoia / Windows 11 Fluent Dark Palette)
+# DESIGN SYSTEM TOKENS (macOS Sequoia / Windows 11 Fluent Dark Mode)
 # =============================================================================
 BG_WINDOW = "#0E0E10"
-BG_SIDEBAR = "#141416"
-BG_CARD = "#1A1A1E"
-BG_CARD_ROW = "#202024"
-BG_CARD_ROW_HOVER = "#27272C"
-BG_INPUT = "#121214"
-BORDER_SUBTLE = "#26262B"
-BORDER_CARD = "#2E2E34"
+BG_SIDEBAR = "#141417"
+BG_SIDEBAR_ACTIVE = "#25252B"
+BG_SIDEBAR_HOVER = "#1D1D22"
+BG_CARD = "#19191D"
+BG_CARD_ROW = "#202025"
+BG_CARD_ROW_HOVER = "#27272D"
+BG_INPUT = "#131316"
+BG_DROPDOWN_MENU = "#1C1C21"
+
+BORDER_SUBTLE = "#26262C"
+BORDER_CARD = "#2E2E36"
 BORDER_FOCUS = "#0A84FF"
 
 TEXT_PRIMARY = "#FFFFFF"
-TEXT_SECONDARY = "#98989E"
-TEXT_MUTED = "#636366"
+TEXT_SECONDARY = "#9C9CA4"
+TEXT_MUTED = "#686872"
 ACCENT_BLUE = "#0A84FF"
 ACCENT_BLUE_HOVER = "#0071E3"
 ACCENT_GREEN = "#30D158"
@@ -40,9 +44,11 @@ FONT_FAMILY = "Segoe UI Variable Text"
 FONT_TITLE_FAMILY = "Segoe UI Variable Display"
 
 FONT_APP_TITLE = (FONT_TITLE_FAMILY, 14, "bold")
-FONT_HERO = (FONT_TITLE_FAMILY, 15, "bold")
+FONT_PAGE_TITLE = (FONT_TITLE_FAMILY, 15, "bold")
+FONT_CARD_TITLE = (FONT_TITLE_FAMILY, 9, "bold")
 FONT_SECTION = (FONT_TITLE_FAMILY, 11, "bold")
-FONT_NAV = (FONT_FAMILY, 9, "bold")
+FONT_NAV = (FONT_FAMILY, 9)
+FONT_NAV_BOLD = (FONT_FAMILY, 9, "bold")
 FONT_LABEL_BOLD = (FONT_FAMILY, 9, "bold")
 FONT_LABEL = (FONT_FAMILY, 9)
 FONT_DESC = (FONT_FAMILY, 8)
@@ -76,7 +82,7 @@ def apply_windows_dark_titlebar(window):
 class AppleToggle(tk.Canvas):
     """
     Tactile toggle switch matching macOS / iOS native controls.
-    Proportions: 42x22 px, smooth pill geometry, crisp thumb.
+    Proportions: 42x22 px, smooth pill geometry, crisp white thumb.
     """
     def __init__(self, parent, is_on=False, command=None, width=42, height=22):
         super().__init__(
@@ -102,7 +108,7 @@ class AppleToggle(tk.Canvas):
 
     def render(self):
         self.delete("all")
-        bg_col = ACCENT_GREEN if self.is_on else "#39393D"
+        bg_col = ACCENT_GREEN if self.is_on else "#39393E"
         r = self.h / 2
 
         # Draw anti-aliased pill
@@ -119,6 +125,86 @@ class AppleToggle(tk.Canvas):
         )
 
 
+class AppleDropdown(tk.Frame):
+    """
+    Pure-Tkinter Apple Dark Mode Dropdown.
+    Eliminates all white backgrounds, native 3D bevels, and Tcl theme bugs.
+    """
+    def __init__(self, parent, values=None, default=None, on_select=None, width=None):
+        super().__init__(
+            parent, bg=BG_CARD_ROW, highlightbackground=BORDER_CARD,
+            highlightthickness=1, cursor="hand2"
+        )
+        self.values = list(values) if values else []
+        self.current_value = default or (self.values[0] if self.values else "")
+        self.on_select = on_select
+
+        if self.current_value and self.current_value not in self.values:
+            self.values.insert(0, self.current_value)
+
+        self.lbl = tk.Label(
+            self, text=self.current_value, font=FONT_LABEL, fg=TEXT_PRIMARY,
+            bg=BG_CARD_ROW, anchor="w", padx=12, pady=6, cursor="hand2"
+        )
+        self.lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        self.arrow = tk.Label(
+            self, text="▾", font=(FONT_FAMILY, 9), fg=TEXT_SECONDARY,
+            bg=BG_CARD_ROW, padx=10, pady=6, cursor="hand2"
+        )
+        self.arrow.pack(side=tk.RIGHT)
+
+        for w in (self, self.lbl, self.arrow):
+            w.bind("<Button-1>", self._open_menu)
+            w.bind("<Enter>", self._on_enter)
+            w.bind("<Leave>", self._on_leave)
+
+    def _on_enter(self, event=None):
+        self.configure(bg=BG_CARD_ROW_HOVER, highlightbackground=BORDER_FOCUS)
+        self.lbl.configure(bg=BG_CARD_ROW_HOVER)
+        self.arrow.configure(bg=BG_CARD_ROW_HOVER, fg=TEXT_PRIMARY)
+
+    def _on_leave(self, event=None):
+        self.configure(bg=BG_CARD_ROW, highlightbackground=BORDER_CARD)
+        self.lbl.configure(bg=BG_CARD_ROW)
+        self.arrow.configure(bg=BG_CARD_ROW, fg=TEXT_SECONDARY)
+
+    def _open_menu(self, event=None):
+        menu = tk.Menu(
+            self, tearoff=0, bg=BG_DROPDOWN_MENU, fg=TEXT_PRIMARY,
+            activebackground=ACCENT_BLUE, activeforeground="#FFFFFF",
+            activeborderwidth=0, bd=1, relief="solid", font=FONT_LABEL
+        )
+        for val in self.values:
+            menu.add_command(label=val, command=lambda v=val: self.set(v))
+        try:
+            x = self.winfo_rootx()
+            y = self.winfo_rooty() + self.winfo_height() + 2
+            menu.tk_popup(x, y)
+        finally:
+            menu.grab_release()
+
+    def set(self, val):
+        self.current_value = val
+        if val not in self.values:
+            self.values.append(val)
+        self.lbl.configure(text=val)
+        if self.on_select:
+            self.on_select(val)
+
+    def get(self):
+        return self.current_value
+
+    def set_values(self, new_values, keep_current=True):
+        self.values = list(new_values)
+        if keep_current and self.current_value:
+            if self.current_value not in self.values:
+                self.values.insert(0, self.current_value)
+            self.lbl.configure(text=self.current_value)
+        elif self.values:
+            self.set(self.values[0])
+
+
 class OmniMouseApp:
     def __init__(self, root, config_data, on_save_callback):
         self.root = root
@@ -126,21 +212,20 @@ class OmniMouseApp:
         self.on_save = on_save_callback
 
         self.root.title("OmniMouse Studio")
-        self.root.geometry("980x680")
-        self.root.minsize(920, 620)
+        self.root.geometry("1000x700")
+        self.root.minsize(940, 640)
         self.root.configure(bg=BG_WINDOW)
 
         # Apply native Windows 11 immersive dark mode title bar
         self.root.after(10, lambda: apply_windows_dark_titlebar(self.root))
 
         self.selected_profile_index = 0
-        self.button_combos = {}
-        self.nav_buttons = {}
+        self.button_dropdowns = {}
+        self.nav_items = {}
         self.active_tab = "remap"
 
         self.root.protocol("WM_DELETE_WINDOW", self.hide_window)
 
-        self._configure_ttk_styles()
         self._build_main_layout()
         self._switch_tab("remap")
 
@@ -152,56 +237,17 @@ class OmniMouseApp:
         self.root.lift()
         self.root.focus_force()
 
-    def _configure_ttk_styles(self):
-        style = ttk.Style()
-        style.theme_use("clam")
-
-        # Apple-styled dark dropdown
-        style.configure(
-            "TCombobox",
-            fieldbackground=BG_INPUT,
-            background="#28282C",
-            foreground=TEXT_PRIMARY,
-            bordercolor=BORDER_SUBTLE,
-            arrowcolor=TEXT_SECONDARY,
-            darkcolor=BG_INPUT,
-            lightcolor=BG_INPUT
-        )
-        style.map(
-            "TCombobox",
-            fieldbackground=[("readonly", BG_INPUT), ("focus", BG_INPUT)],
-            selectbackground=[("readonly", BG_INPUT)],
-            selectforeground=[("readonly", TEXT_PRIMARY)],
-            bordercolor=[("focus", ACCENT_BLUE)]
-        )
-
-        # Dark sleek vertical scrollbar
-        style.configure(
-            "Vertical.TScrollbar",
-            gripcount=0,
-            background="#2E2E34",
-            darkcolor="#2E2E34",
-            lightcolor="#2E2E34",
-            troughcolor=BG_CARD,
-            bordercolor=BG_CARD,
-            arrowcolor=TEXT_MUTED
-        )
-        style.map(
-            "Vertical.TScrollbar",
-            background=[("active", "#3E3E46"), ("pressed", "#4E4E56")]
-        )
-
     def _build_main_layout(self):
-        # 1. Left Sidebar Navigation (macOS System Settings architecture)
+        # 1. Left Sidebar Navigation (macOS System Settings layout)
         self.sidebar = tk.Frame(
-            self.root, bg=BG_SIDEBAR, width=230,
+            self.root, bg=BG_SIDEBAR, width=240,
             highlightbackground=BORDER_SUBTLE, highlightthickness=1
         )
         self.sidebar.pack(side=tk.LEFT, fill=tk.Y)
         self.sidebar.pack_propagate(False)
 
         # Brand Header
-        brand_frame = tk.Frame(self.sidebar, bg=BG_SIDEBAR, padx=18, pady=20)
+        brand_frame = tk.Frame(self.sidebar, bg=BG_SIDEBAR, padx=18, pady=22)
         brand_frame.pack(fill=tk.X)
 
         title_row = tk.Frame(brand_frame, bg=BG_SIDEBAR)
@@ -226,37 +272,52 @@ class OmniMouseApp:
         lbl_sub.pack(anchor="w", pady=(3, 0))
 
         # Navigation Category List
-        nav_container = tk.Frame(self.sidebar, bg=BG_SIDEBAR, padx=10, pady=8)
+        nav_container = tk.Frame(self.sidebar, bg=BG_SIDEBAR, padx=12, pady=6)
         nav_container.pack(fill=tk.BOTH, expand=True)
 
         tabs = [
-            ("remap", "Buttons & Remap"),
-            ("features", "Core Superpowers"),
-            ("scroll", "Scroll Physics"),
-            ("devices", "Cross-Device KVM"),
-            ("games", "Game Bypass")
+            ("remap", "Buttons & Remap", "⌘"),
+            ("features", "Core Superpowers", "✦"),
+            ("scroll", "Scroll Physics", "≋"),
+            ("devices", "Cross-Device KVM", "☍"),
+            ("games", "Game Bypass", "⛊")
         ]
 
-        for tab_id, tab_label in tabs:
-            btn_frame = tk.Frame(nav_container, bg=BG_SIDEBAR, pady=2)
-            btn_frame.pack(fill=tk.X)
+        for tab_id, tab_label, glyph in tabs:
+            item_box = tk.Frame(nav_container, bg=BG_SIDEBAR, cursor="hand2")
+            item_box.pack(fill=tk.X, pady=2)
 
-            btn = tk.Button(
-                btn_frame, text=f"  {tab_label}", font=FONT_NAV,
-                anchor="w", bg=BG_SIDEBAR, fg=TEXT_SECONDARY,
-                activebackground=BG_CARD_ROW, activeforeground=TEXT_PRIMARY,
-                bd=0, padx=12, pady=8, relief=tk.FLAT, cursor="hand2",
-                command=lambda t=tab_id: self._switch_tab(t)
+            ind = tk.Frame(item_box, bg=BG_SIDEBAR, width=3)
+            ind.pack(side=tk.LEFT, fill=tk.Y)
+
+            lbl_glyph = tk.Label(
+                item_box, text=glyph, font=(FONT_FAMILY, 10),
+                fg=TEXT_MUTED, bg=BG_SIDEBAR, padx=10, pady=8, cursor="hand2"
             )
-            btn.pack(fill=tk.X)
-            self.nav_buttons[tab_id] = btn
+            lbl_glyph.pack(side=tk.LEFT)
+
+            lbl_txt = tk.Label(
+                item_box, text=tab_label, font=FONT_NAV,
+                fg=TEXT_SECONDARY, bg=BG_SIDEBAR, anchor="w", pady=8, cursor="hand2"
+            )
+            lbl_txt.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+            def make_click(t=tab_id):
+                return lambda e: self._switch_tab(t)
+
+            for w in (item_box, ind, lbl_glyph, lbl_txt):
+                w.bind("<Button-1>", make_click(tab_id))
+
+            self.nav_items[tab_id] = {
+                "box": item_box, "ind": ind, "glyph": lbl_glyph, "txt": lbl_txt
+            }
 
         # Sidebar Bottom Hardware / Hook Telemetry Card
         telemetry = tk.Frame(
             self.sidebar, bg=BG_CARD, highlightbackground=BORDER_CARD,
-            highlightthickness=1, padx=12, pady=12
+            highlightthickness=1, padx=14, pady=12
         )
-        telemetry.pack(side=tk.BOTTOM, fill=tk.X, padx=12, pady=14)
+        telemetry.pack(side=tk.BOTTOM, fill=tk.X, padx=12, pady=16)
 
         status_row = tk.Frame(telemetry, bg=BG_CARD)
         status_row.pack(anchor="w")
@@ -277,18 +338,24 @@ class OmniMouseApp:
         lbl_mem.pack(anchor="w", pady=(4, 0))
 
         # 2. Right Main Viewport
-        self.main_viewport = tk.Frame(self.root, bg=BG_WINDOW, padx=28, pady=20)
+        self.main_viewport = tk.Frame(self.root, bg=BG_WINDOW, padx=30, pady=24)
         self.main_viewport.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
     def _switch_tab(self, tab_id):
         self.active_tab = tab_id
 
-        # Update sidebar active item states
-        for tid, btn in self.nav_buttons.items():
+        # Update sidebar active item styling
+        for tid, widgets in self.nav_items.items():
             if tid == tab_id:
-                btn.configure(bg="#26262C", fg=TEXT_PRIMARY)
+                widgets["box"].configure(bg=BG_SIDEBAR_ACTIVE)
+                widgets["ind"].configure(bg=ACCENT_BLUE)
+                widgets["glyph"].configure(bg=BG_SIDEBAR_ACTIVE, fg=ACCENT_BLUE)
+                widgets["txt"].configure(bg=BG_SIDEBAR_ACTIVE, fg=TEXT_PRIMARY, font=FONT_NAV_BOLD)
             else:
-                btn.configure(bg=BG_SIDEBAR, fg=TEXT_SECONDARY)
+                widgets["box"].configure(bg=BG_SIDEBAR)
+                widgets["ind"].configure(bg=BG_SIDEBAR)
+                widgets["glyph"].configure(bg=BG_SIDEBAR, fg=TEXT_MUTED)
+                widgets["txt"].configure(bg=BG_SIDEBAR, fg=TEXT_SECONDARY, font=FONT_NAV)
 
         # Clear viewport
         for widget in self.main_viewport.winfo_children():
@@ -306,7 +373,7 @@ class OmniMouseApp:
             self._render_games_view()
 
     # =========================================================================
-    # VIEW 1: BUTTONS & PROFILE REMAP (The XMBC Master Power)
+    # VIEW 1: BUTTONS & PROFILE REMAPPING
     # =========================================================================
     def _render_remap_view(self):
         # Section Header
@@ -314,7 +381,7 @@ class OmniMouseApp:
         hdr.pack(fill=tk.X, pady=(0, 14))
 
         tk.Label(
-            hdr, text="Buttons & Profile Remapping", font=FONT_HERO,
+            hdr, text="Buttons & Profile Remapping", font=FONT_PAGE_TITLE,
             fg=TEXT_PRIMARY, bg=BG_WINDOW
         ).pack(anchor="w")
 
@@ -323,38 +390,35 @@ class OmniMouseApp:
             font=FONT_DESC, fg=TEXT_SECONDARY, bg=BG_WINDOW
         ).pack(anchor="w", pady=(2, 0))
 
-        # Profile Selector Bar (Clean Card Header)
+        # Profile Selector Bar
         selector_card = tk.Frame(
             self.main_viewport, bg=BG_CARD, highlightbackground=BORDER_CARD,
-            highlightthickness=1, padx=16, pady=12
+            highlightthickness=1, padx=18, pady=12
         )
         selector_card.pack(fill=tk.X, pady=(0, 14))
 
         tk.Label(
-            selector_card, text="ACTIVE APPLICATION PROFILE", font=(FONT_FAMILY, 8, "bold"),
+            selector_card, text="ACTIVE APPLICATION PROFILE", font=FONT_CARD_TITLE,
             fg=TEXT_MUTED, bg=BG_CARD
         ).pack(anchor="w", pady=(0, 8))
 
         ctrl_row = tk.Frame(selector_card, bg=BG_CARD)
         ctrl_row.pack(fill=tk.X)
 
-        # Profile dropdown
         profiles = self.cfg.get("profiles", [])
         profile_names = [p.get("name", "Unnamed") for p in profiles]
+        cur_prof_name = profile_names[self.selected_profile_index] if profile_names else ""
 
-        self.cb_profile = ttk.Combobox(
-            ctrl_row, values=profile_names, state="readonly", width=38, font=FONT_LABEL
+        self.dd_profile = AppleDropdown(
+            ctrl_row, values=profile_names, default=cur_prof_name,
+            on_select=self._on_profile_select
         )
-        if profile_names:
-            self.selected_profile_index = min(self.selected_profile_index, len(profile_names) - 1)
-            self.cb_profile.current(self.selected_profile_index)
-        self.cb_profile.pack(side=tk.LEFT, padx=(0, 12))
-        self.cb_profile.bind("<<ComboboxSelected>>", self._on_profile_dropdown_change)
+        self.dd_profile.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 12))
 
         # Process chip
         self.lbl_process_chip = tk.Label(
             ctrl_row, text="Target: *", font=FONT_CODE,
-            bg=BG_INPUT, fg=ACCENT_BLUE, padx=8, pady=4,
+            bg=BG_INPUT, fg=ACCENT_BLUE, padx=10, pady=5,
             highlightbackground=BORDER_SUBTLE, highlightthickness=1
         )
         self.lbl_process_chip.pack(side=tk.LEFT, padx=(0, 12))
@@ -363,7 +427,7 @@ class OmniMouseApp:
         btn_add = tk.Button(
             ctrl_row, text="+ New Profile", font=FONT_CAPTION,
             bg=BG_CARD_ROW, fg=TEXT_PRIMARY, activebackground=BG_CARD_ROW_HOVER,
-            activeforeground="#FFFFFF", bd=0, padx=12, pady=5,
+            activeforeground="#FFFFFF", bd=0, padx=12, pady=6,
             relief=tk.FLAT, cursor="hand2", command=self._add_profile
         )
         btn_add.pack(side=tk.LEFT, padx=(0, 6))
@@ -371,80 +435,29 @@ class OmniMouseApp:
         btn_del = tk.Button(
             ctrl_row, text="Delete", font=FONT_CAPTION,
             bg=BG_CARD_ROW, fg=TEXT_SECONDARY, activebackground=BG_CARD_ROW_HOVER,
-            activeforeground=ACCENT_RED, bd=0, padx=12, pady=5,
+            activeforeground=ACCENT_RED, bd=0, padx=12, pady=6,
             relief=tk.FLAT, cursor="hand2", command=self._delete_profile
         )
         btn_del.pack(side=tk.LEFT)
 
-        # Scrollable Button Remapping Inset Grouped Card
+        # Button Remapping Inset Grouped Card
         card_matrix = tk.Frame(
             self.main_viewport, bg=BG_CARD, highlightbackground=BORDER_CARD,
-            highlightthickness=1
+            highlightthickness=1, padx=20, pady=14
         )
         card_matrix.pack(fill=tk.BOTH, expand=True)
 
-        card_title = tk.Frame(card_matrix, bg=BG_CARD, padx=18, pady=12)
-        card_title.pack(fill=tk.X)
-
         tk.Label(
-            card_title, text="BUTTON ASSIGNMENTS", font=(FONT_FAMILY, 8, "bold"),
+            card_matrix, text="BUTTON ASSIGNMENTS", font=FONT_CARD_TITLE,
             fg=TEXT_MUTED, bg=BG_CARD
-        ).pack(side=tk.LEFT)
+        ).pack(anchor="w", pady=(0, 10))
 
-        # Canvas with styled ttk scrollbar
-        canvas = tk.Canvas(card_matrix, bg=BG_CARD, highlightthickness=0)
-        scrollbar = ttk.Scrollbar(card_matrix, orient="vertical", command=canvas.yview)
-        self.mapping_frame = tk.Frame(canvas, bg=BG_CARD, padx=18, pady=4)
-
-        self.mapping_frame.bind(
-            "<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
-        )
-        canvas.create_window((0, 0), window=self.mapping_frame, anchor="nw", width=660)
-        canvas.configure(yscrollcommand=scrollbar.set)
-
-        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-
-        self._build_button_rows()
-
-        # Bottom Apply Row
-        apply_bar = tk.Frame(
-            self.main_viewport, bg=BG_WINDOW, pady=10
-        )
-        apply_bar.pack(fill=tk.X, side=tk.BOTTOM)
-
-        self.btn_apply = tk.Button(
-            apply_bar, text="Apply Changes", font=FONT_LABEL_BOLD,
-            bg=ACCENT_BLUE, fg="#FFFFFF", activebackground=ACCENT_BLUE_HOVER,
-            activeforeground="#FFFFFF", bd=0, padx=22, pady=8,
-            relief=tk.FLAT, cursor="hand2", command=self._save_current_profile
-        )
-        self.btn_apply.pack(side=tk.RIGHT)
-
-        tip = tk.Label(
-            apply_bar, text="Modifications take effect immediately in the low-level hook.",
-            font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_WINDOW
-        )
-        tip.pack(side=tk.LEFT)
-
-        self._load_profile(self.selected_profile_index)
-
-    def _on_profile_dropdown_change(self, event):
-        idx = self.cb_profile.current()
-        if idx >= 0:
-            self.selected_profile_index = idx
-            self._load_profile(idx)
-
-    def _build_button_rows(self):
-        for widget in self.mapping_frame.winfo_children():
-            widget.destroy()
-
-        self.button_combos = {}
+        self.button_dropdowns = {}
 
         button_types = {
-            "Left Button": "Standard",
-            "Right Button": "Standard",
-            "Middle Button": "Standard",
+            "Left Button": "Primary",
+            "Right Button": "Secondary",
+            "Middle Button": "Wheel Click",
             "Button 4 (Side Down)": "Side Key",
             "Button 5 (Side Up)": "Side Key",
             "Button 4 (Long Press)": "Hold Gesture",
@@ -454,37 +467,66 @@ class OmniMouseApp:
         }
 
         for b_name in config.BUTTON_KEYS:
-            row = tk.Frame(self.mapping_frame, bg=BG_CARD, pady=5)
+            row = tk.Frame(card_matrix, bg=BG_CARD, pady=4)
             row.pack(fill=tk.X, expand=True)
 
-            # Left Label + Type Badge
-            label_col = tk.Frame(row, bg=BG_CARD, width=200)
-            label_col.pack(side=tk.LEFT, fill=tk.X)
-            label_col.pack_propagate(False)
+            # Left Label + Badge
+            left_info = tk.Frame(row, bg=BG_CARD)
+            left_info.pack(side=tk.LEFT, fill=tk.Y)
 
-            tk.Label(
-                label_col, text=b_name, font=FONT_LABEL_BOLD,
-                fg=TEXT_PRIMARY, bg=BG_CARD, anchor="w"
-            ).pack(side=tk.LEFT)
+            lbl_name = tk.Label(
+                left_info, text=b_name, font=FONT_LABEL_BOLD,
+                fg=TEXT_PRIMARY, bg=BG_CARD, width=22, anchor="w"
+            )
+            lbl_name.pack(side=tk.LEFT)
 
             b_type = button_types.get(b_name, "Key")
-            tk.Label(
-                label_col, text=b_type, font=(FONT_FAMILY, 7),
-                fg=TEXT_MUTED, bg=BG_CARD_ROW, padx=5, pady=1
-            ).pack(side=tk.LEFT, padx=(6, 0))
-
-            # Action Combobox
-            combo = ttk.Combobox(
-                row, values=config.ACTION_PRESETS, state="readonly", width=42
+            lbl_badge = tk.Label(
+                left_info, text=b_type, font=(FONT_FAMILY, 7),
+                fg=TEXT_MUTED, bg=BG_CARD_ROW, padx=6, pady=2
             )
-            combo.set("** No Change (Passthrough) **")
-            combo.pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(10, 0))
+            lbl_badge.pack(side=tk.LEFT, padx=(6, 0))
 
-            self.button_combos[b_name] = combo
+            # Right Apple Dropdown
+            dd = AppleDropdown(
+                row, values=config.ACTION_PRESETS,
+                default="** No Change (Passthrough) **"
+            )
+            dd.pack(side=tk.RIGHT, fill=tk.X, expand=True, padx=(16, 0))
+
+            self.button_dropdowns[b_name] = dd
 
             # Subtle Divider
-            sep = tk.Frame(self.mapping_frame, bg=BORDER_SUBTLE, height=1)
+            sep = tk.Frame(card_matrix, bg=BORDER_SUBTLE, height=1)
             sep.pack(fill=tk.X, pady=(2, 2))
+
+        # Bottom Apply Row
+        apply_bar = tk.Frame(self.main_viewport, bg=BG_WINDOW, pady=12)
+        apply_bar.pack(fill=tk.X, side=tk.BOTTOM)
+
+        self.btn_apply = tk.Button(
+            apply_bar, text="Apply Changes", font=FONT_LABEL_BOLD,
+            bg=ACCENT_BLUE, fg="#FFFFFF", activebackground=ACCENT_BLUE_HOVER,
+            activeforeground="#FFFFFF", bd=0, padx=24, pady=8,
+            relief=tk.FLAT, cursor="hand2", command=self._save_current_profile
+        )
+        self.btn_apply.pack(side=tk.RIGHT)
+
+        tip = tk.Label(
+            apply_bar, text="Changes take effect immediately in the low-level hook.",
+            font=FONT_CAPTION, fg=TEXT_MUTED, bg=BG_WINDOW
+        )
+        tip.pack(side=tk.LEFT)
+
+        self._load_profile(self.selected_profile_index)
+
+    def _on_profile_select(self, profile_name):
+        profiles = self.cfg.get("profiles", [])
+        for i, p in enumerate(profiles):
+            if p.get("name") == profile_name:
+                self.selected_profile_index = i
+                self._load_profile(i)
+                break
 
     def _load_profile(self, index):
         profiles = self.cfg.get("profiles", [])
@@ -496,13 +538,9 @@ class OmniMouseApp:
         self.lbl_process_chip.configure(text=f"Target: {proc}")
 
         buttons = prof.get("buttons", {})
-        for b_name, combo in self.button_combos.items():
+        for b_name, dd in self.button_dropdowns.items():
             act = buttons.get(b_name, "** No Change (Passthrough) **")
-            cur_vals = list(combo['values'])
-            if act and act not in cur_vals:
-                cur_vals.append(act)
-                combo['values'] = cur_vals
-            combo.set(act if act else config.ACTION_PRESETS[0])
+            dd.set(act if act else config.ACTION_PRESETS[0])
 
     def _save_current_profile(self):
         profiles = self.cfg.get("profiles", [])
@@ -513,8 +551,8 @@ class OmniMouseApp:
         if "buttons" not in prof:
             prof["buttons"] = {}
 
-        for b_name, combo in self.button_combos.items():
-            prof["buttons"][b_name] = combo.get()
+        for b_name, dd in self.button_dropdowns.items():
+            prof["buttons"][b_name] = dd.get()
 
         self.on_save(self.cfg)
         self.btn_apply.configure(text="✓ Saved", bg=ACCENT_GREEN)
@@ -538,12 +576,11 @@ class OmniMouseApp:
         }
         self.cfg["profiles"].append(new_p)
         self.on_save(self.cfg)
-        
-        # Refresh dropdown
+
         profile_names = [p.get("name", "Unnamed") for p in self.cfg["profiles"]]
-        self.cb_profile["values"] = profile_names
         self.selected_profile_index = len(self.cfg["profiles"]) - 1
-        self.cb_profile.current(self.selected_profile_index)
+        self.dd_profile.set_values(profile_names)
+        self.dd_profile.set(name)
         self._load_profile(self.selected_profile_index)
 
     def _delete_profile(self):
@@ -558,19 +595,20 @@ class OmniMouseApp:
             self.on_save(self.cfg)
             self.selected_profile_index = max(0, self.selected_profile_index - 1)
             profile_names = [p.get("name", "Unnamed") for p in self.cfg["profiles"]]
-            self.cb_profile["values"] = profile_names
-            self.cb_profile.current(self.selected_profile_index)
+            self.dd_profile.set_values(profile_names)
+            new_name = profile_names[self.selected_profile_index]
+            self.dd_profile.set(new_name)
             self._load_profile(self.selected_profile_index)
 
     # =========================================================================
-    # VIEW 2: CORE SUPERPOWERS (Apple Inset Grouped Card)
+    # VIEW 2: CORE SUPERPOWERS
     # =========================================================================
     def _render_features_view(self):
         hdr = tk.Frame(self.main_viewport, bg=BG_WINDOW)
         hdr.pack(fill=tk.X, pady=(0, 14))
 
         tk.Label(
-            hdr, text="Core Superpowers", font=FONT_HERO,
+            hdr, text="Core Superpowers", font=FONT_PAGE_TITLE,
             fg=TEXT_PRIMARY, bg=BG_WINDOW
         ).pack(anchor="w")
 
@@ -581,14 +619,14 @@ class OmniMouseApp:
 
         card = tk.Frame(
             self.main_viewport, bg=BG_CARD, highlightbackground=BORDER_CARD,
-            highlightthickness=1, padx=20, pady=16
+            highlightthickness=1, padx=22, pady=16
         )
         card.pack(fill=tk.BOTH, expand=True)
 
         tk.Label(
             card, text="SYSTEM MODULES & BACKGROUND SERVICES",
-            font=(FONT_FAMILY, 8, "bold"), fg=TEXT_MUTED, bg=BG_CARD
-        ).pack(anchor="w", pady=(0, 10))
+            font=FONT_CARD_TITLE, fg=TEXT_MUTED, bg=BG_CARD
+        ).pack(anchor="w", pady=(0, 12))
 
         modules = self.cfg.get("modules", {})
         feature_rows = [
@@ -603,21 +641,8 @@ class OmniMouseApp:
             ("ai_action_ring", "Logi AI Action Ring", "Double-click Button 5 to summon floating AI summarize/translate palette")
         ]
 
-        canvas = tk.Canvas(card, bg=BG_CARD, highlightthickness=0)
-        scrollbar = ttk.Scrollbar(card, orient="vertical", command=canvas.yview)
-        scrollable_frame = tk.Frame(canvas, bg=BG_CARD)
-
-        scrollable_frame.bind(
-            "<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
-        )
-        canvas.create_window((0, 0), window=scrollable_frame, anchor="nw", width=660)
-        canvas.configure(yscrollcommand=scrollbar.set)
-
-        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-
         for key, title, desc in feature_rows:
-            row = tk.Frame(scrollable_frame, bg=BG_CARD, pady=8)
+            row = tk.Frame(card, bg=BG_CARD, pady=6)
             row.pack(fill=tk.X, expand=True)
 
             text_col = tk.Frame(row, bg=BG_CARD)
@@ -646,9 +671,9 @@ class OmniMouseApp:
                 return handler
 
             toggle = AppleToggle(row, is_on=cur_state, command=make_handler(key))
-            toggle.pack(side=tk.RIGHT, padx=(16, 8))
+            toggle.pack(side=tk.RIGHT, padx=(16, 4))
 
-            sep = tk.Frame(scrollable_frame, bg=BORDER_SUBTLE, height=1)
+            sep = tk.Frame(card, bg=BORDER_SUBTLE, height=1)
             sep.pack(fill=tk.X, pady=(2, 2))
 
     # =========================================================================
@@ -659,7 +684,7 @@ class OmniMouseApp:
         hdr.pack(fill=tk.X, pady=(0, 14))
 
         tk.Label(
-            hdr, text="Scroll Physics & Dynamics", font=FONT_HERO,
+            hdr, text="Scroll Physics & Dynamics", font=FONT_PAGE_TITLE,
             fg=TEXT_PRIMARY, bg=BG_WINDOW
         ).pack(anchor="w")
 
@@ -677,7 +702,7 @@ class OmniMouseApp:
         sc_cfg = self.cfg.get("modules", {}).get("smooth_scroll", {})
 
         # Free-spin row
-        row1 = tk.Frame(card, bg=BG_CARD_ROW, highlightbackground=BORDER_SUBTLE, highlightthickness=1, padx=16, pady=12)
+        row1 = tk.Frame(card, bg=BG_CARD_ROW, highlightbackground=BORDER_SUBTLE, highlightthickness=1, padx=16, pady=14)
         row1.pack(fill=tk.X, pady=6)
 
         col1 = tk.Frame(row1, bg=BG_CARD_ROW)
@@ -691,7 +716,7 @@ class OmniMouseApp:
         ).pack(side=tk.RIGHT)
 
         # Invert direction row
-        row2 = tk.Frame(card, bg=BG_CARD_ROW, highlightbackground=BORDER_SUBTLE, highlightthickness=1, padx=16, pady=12)
+        row2 = tk.Frame(card, bg=BG_CARD_ROW, highlightbackground=BORDER_SUBTLE, highlightthickness=1, padx=16, pady=14)
         row2.pack(fill=tk.X, pady=6)
 
         col2 = tk.Frame(row2, bg=BG_CARD_ROW)
@@ -741,7 +766,7 @@ class OmniMouseApp:
         btn_save = tk.Button(
             card, text="Save Physics Parameters", font=FONT_LABEL_BOLD,
             bg=ACCENT_BLUE, fg="#FFFFFF", activebackground=ACCENT_BLUE_HOVER,
-            activeforeground="#FFFFFF", bd=0, padx=18, pady=8,
+            activeforeground="#FFFFFF", bd=0, padx=20, pady=8,
             relief=tk.FLAT, cursor="hand2", command=save_scroll
         )
         btn_save.pack(anchor="w", pady=16)
@@ -754,12 +779,12 @@ class OmniMouseApp:
         hdr.pack(fill=tk.X, pady=(0, 14))
 
         tk.Label(
-            hdr, text="Cross-Device Pointer Routing", font=FONT_HERO,
+            hdr, text="Cross-Device Pointer Routing", font=FONT_PAGE_TITLE,
             fg=TEXT_PRIMARY, bg=BG_WINDOW
         ).pack(anchor="w")
 
         tk.Label(
-            hdr, text="Hold the Middle Click button (>260ms) anywhere to summon the floating 3-Device Switcher OSD.",
+            hdr, text="Hold Middle Click (>260ms) anywhere to summon the floating 3-Device Switcher OSD.",
             font=FONT_DESC, fg=TEXT_SECONDARY, bg=BG_WINDOW
         ).pack(anchor="w", pady=(2, 0))
 
@@ -855,7 +880,7 @@ class OmniMouseApp:
         btn_save = tk.Button(
             card, text="Save Devices Configuration", font=FONT_LABEL_BOLD,
             bg=ACCENT_BLUE, fg="#FFFFFF", activebackground=ACCENT_BLUE_HOVER,
-            activeforeground="#FFFFFF", bd=0, padx=18, pady=8,
+            activeforeground="#FFFFFF", bd=0, padx=20, pady=8,
             relief=tk.FLAT, cursor="hand2", command=save_devices
         )
         btn_save.pack(anchor="w", pady=10)
@@ -868,7 +893,7 @@ class OmniMouseApp:
         hdr.pack(fill=tk.X, pady=(0, 14))
 
         tk.Label(
-            hdr, text="Competitive Game Passthrough", font=FONT_HERO,
+            hdr, text="Competitive Game Passthrough", font=FONT_PAGE_TITLE,
             fg=TEXT_PRIMARY, bg=BG_WINDOW
         ).pack(anchor="w")
 
@@ -886,7 +911,7 @@ class OmniMouseApp:
 
         tk.Label(
             card, text="BLACKLISTED EXECUTABLES (AUTOMATIC HOOK SUSPENSION)",
-            font=(FONT_FAMILY, 8, "bold"), fg=TEXT_MUTED, bg=BG_CARD
+            font=FONT_CARD_TITLE, fg=TEXT_MUTED, bg=BG_CARD
         ).pack(anchor="w", pady=(0, 8))
 
         blacklist = self.cfg.get("general", {}).get("game_blacklist", [])
@@ -910,7 +935,7 @@ class OmniMouseApp:
         btn_s = tk.Button(
             card, text="Save Blacklist", font=FONT_LABEL_BOLD,
             bg=ACCENT_BLUE, fg="#FFFFFF", activebackground=ACCENT_BLUE_HOVER,
-            activeforeground="#FFFFFF", bd=0, padx=18, pady=8,
+            activeforeground="#FFFFFF", bd=0, padx=20, pady=8,
             relief=tk.FLAT, cursor="hand2", command=save_games
         )
         btn_s.pack(anchor="w", pady=14)
