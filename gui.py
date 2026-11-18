@@ -229,12 +229,12 @@ class AppleDropdown(tk.Frame):
         finally:
             menu.grab_release()
 
-    def set(self, val):
+    def set(self, val, trigger_callback=True):
         self.current_value = val
         if val not in self.values:
             self.values.append(val)
         self.lbl.configure(text=val)
-        if self.on_select:
+        if trigger_callback and self.on_select:
             self.on_select(val)
 
     def get(self):
@@ -251,10 +251,14 @@ class AppleDropdown(tk.Frame):
 
 
 class OmniMouseApp:
-    def __init__(self, root, config_data, on_save_callback):
+    def __init__(self, root, config_data, on_save_callback, hook_engine=None):
         self.root = root
         self.cfg = config_data
         self.on_save = on_save_callback
+        self.hook = hook_engine
+        self.auto_follow_app = self.cfg.get("general", {}).get("auto_follow_profile_in_gui", True)
+        if self.hook:
+            self.hook.on_profile_change = self._on_hook_profile_changed
 
         self.root.title("OmniMouse Studio")
         self.root.geometry("1000x700")
@@ -442,10 +446,35 @@ class OmniMouseApp:
         )
         selector_card.pack(fill=tk.X, pady=(0, 14))
 
+        top_status_row = tk.Frame(selector_card, bg=BG_CARD)
+        top_status_row.pack(fill=tk.X, pady=(0, 8))
+
         tk.Label(
-            selector_card, text="ACTIVE APPLICATION PROFILE", font=FONT_CARD_TITLE,
+            top_status_row, text="ACTIVE APPLICATION PROFILE", font=FONT_CARD_TITLE,
             fg=TEXT_MUTED, bg=BG_CARD
-        ).pack(anchor="w", pady=(0, 8))
+        ).pack(side=tk.LEFT)
+
+        # Live Auto-Adjust Telemetry Chip
+        cur_proc_disp = getattr(self.hook, 'current_proc_name', '') if self.hook else ""
+        disp_txt = f"● Auto-Adjust: {cur_proc_disp.capitalize()}" if cur_proc_disp else "● Auto-Adjust: Active"
+        self.lbl_auto_adjust_badge = tk.Label(
+            top_status_row, text=disp_txt, font=(FONT_FAMILY, 8, "bold"),
+            fg=ACCENT_GREEN, bg=BG_CARD_ROW, padx=8, pady=2
+        )
+        self.lbl_auto_adjust_badge.pack(side=tk.RIGHT)
+
+        # Auto-Follow Mode Pill Button
+        self.btn_auto_follow = tk.Button(
+            top_status_row,
+            text="⚡ Auto-Follow: ON" if self.auto_follow_app else "⚡ Auto-Follow: OFF",
+            font=(FONT_FAMILY, 8),
+            fg="#FFFFFF" if self.auto_follow_app else TEXT_MUTED,
+            bg=ACCENT_BLUE if self.auto_follow_app else BG_CARD_ROW,
+            activebackground=ACCENT_BLUE_HOVER,
+            bd=0, padx=8, pady=2, relief=tk.FLAT, cursor="hand2",
+            command=self._toggle_auto_follow
+        )
+        self.btn_auto_follow.pack(side=tk.RIGHT, padx=(0, 8))
 
         ctrl_row = tk.Frame(selector_card, bg=BG_CARD)
         ctrl_row.pack(fill=tk.X)
@@ -565,6 +594,51 @@ class OmniMouseApp:
 
         self._load_profile(self.selected_profile_index)
 
+    def _toggle_auto_follow(self):
+        self.auto_follow_app = not self.auto_follow_app
+        self.cfg.setdefault("general", {})["auto_follow_profile_in_gui"] = self.auto_follow_app
+        if self.on_save:
+            self.on_save(self.cfg)
+        if hasattr(self, 'btn_auto_follow') and self.btn_auto_follow.winfo_exists():
+            self.btn_auto_follow.configure(
+                text="⚡ Auto-Follow: ON" if self.auto_follow_app else "⚡ Auto-Follow: OFF",
+                fg="#FFFFFF" if self.auto_follow_app else TEXT_MUTED,
+                bg=ACCENT_BLUE if self.auto_follow_app else BG_CARD_ROW
+            )
+        if self.auto_follow_app and self.hook:
+            cur_prof = self.hook._get_active_profile()
+            cur_proc = getattr(self.hook, 'current_proc_name', '') or self.hook._get_active_process_name()
+            self._handle_auto_profile_update(cur_prof, cur_proc)
+
+    def _on_hook_profile_changed(self, active_prof, cur_proc):
+        self.root.after(0, self._handle_auto_profile_update, active_prof, cur_proc)
+
+    def _handle_auto_profile_update(self, active_prof, cur_proc):
+        prof_name = active_prof.get("name", "Default (Global)")
+        disp_proc = cur_proc.capitalize() if cur_proc else "Universal"
+        if hasattr(self, 'lbl_auto_adjust_badge') and self.lbl_auto_adjust_badge.winfo_exists():
+            self.lbl_auto_adjust_badge.configure(text=f"● Auto-Adjust: {disp_proc}")
+
+        if not self.auto_follow_app:
+            return
+
+        profiles = self.cfg.get("profiles", [])
+        for i, p in enumerate(profiles):
+            if p.get("name") == prof_name:
+                if self.selected_profile_index != i:
+                    self.selected_profile_index = i
+                    if hasattr(self, 'dd_profile') and self.dd_profile.winfo_exists():
+                        self.dd_profile.set(prof_name, trigger_callback=False)
+                    if hasattr(self, 'lbl_process_chip') and self.lbl_process_chip.winfo_exists():
+                        self.lbl_process_chip.configure(text=f"Target: {active_prof.get('process', '*')}")
+                    if hasattr(self, 'button_dropdowns'):
+                        buttons = active_prof.get("buttons", {})
+                        for b_name, dd in self.button_dropdowns.items():
+                            if dd.winfo_exists():
+                                act = buttons.get(b_name, "** No Change (Passthrough) **")
+                                dd.set(act if act else config.ACTION_PRESETS[0], trigger_callback=False)
+                break
+
     def _on_profile_select(self, profile_name):
         profiles = self.cfg.get("profiles", [])
         for i, p in enumerate(profiles):
@@ -585,7 +659,7 @@ class OmniMouseApp:
         buttons = prof.get("buttons", {})
         for b_name, dd in self.button_dropdowns.items():
             act = buttons.get(b_name, "** No Change (Passthrough) **")
-            dd.set(act if act else config.ACTION_PRESETS[0])
+            dd.set(act if act else config.ACTION_PRESETS[0], trigger_callback=False)
 
     def _save_current_profile(self):
         profiles = self.cfg.get("profiles", [])

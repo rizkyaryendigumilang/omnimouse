@@ -44,7 +44,7 @@ def main():
 
     # 4. Initialize GUI
     root = tk.Tk()
-    app = OmniMouseApp(root, cfg, handle_save_config)
+    app = OmniMouseApp(root, cfg, handle_save_config, hook_engine=hook_engine)
 
     # 5. Initialize System Tray
     def on_show_gui():

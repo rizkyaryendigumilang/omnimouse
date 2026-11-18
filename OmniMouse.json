@@ -4,6 +4,8 @@
     "start_with_windows": true,
     "minimize_to_tray_on_close": true,
     "notify_on_device_switch": true,
+    "notify_on_profile_switch": true,
+    "auto_follow_profile_in_gui": true,
     "game_auto_bypass": true,
     "game_blacklist": [
       "pointblank.exe",
@@ -93,11 +95,11 @@
       "buttons": {
         "Left Button": "** No Change (Passthrough) **",
         "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "PowerToys Run (Alt+Space)",
-        "Button 4 (Side Down)": "Clipboard History (Win+V)",
-        "Button 5 (Side Up)": "Snipping Tool (Win+Shift+S)",
-        "Button 4 (Long Press)": "Snipping Tool (Win+Shift+S)",
-        "Button 5 (Long Press)": "Task View (Win+Tab)",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "** No Change (Passthrough) **",
+        "Button 5 (Side Up)": "** No Change (Passthrough) **",
+        "Button 4 (Long Press)": "Clipboard History (Win+V)",
+        "Button 5 (Long Press)": "Snipping Tool / Screenshot (Win+Shift+S)",
         "Wheel Up": "** No Change (Passthrough) **",
         "Wheel Down": "** No Change (Passthrough) **"
       }

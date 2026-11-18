@@ -138,6 +138,14 @@ class MouseHookEngine:
         self._hook_thread = None
         self._running = False
 
+        # Fast process & profile cache
+        self._cached_hwnd = None
+        self._cached_hwnd_time = 0.0
+        self._cached_proc_name = ""
+        self.current_active_profile_name = "Default (Global)"
+        self.current_proc_name = ""
+        self.on_profile_change = None  # Callable[[dict, str], None]
+
         # Kinetic scroll instance
         self.kinetic_scroll = KineticScrollEngine()
 
@@ -180,6 +188,11 @@ class MouseHookEngine:
         self.last_shake_time = 0
         self.shake_count = 0
 
+        # Background active window / profile auto-adjust watcher thread
+        self._monitor_running = True
+        self._monitor_thread = threading.Thread(target=self._active_window_monitor_loop, daemon=True)
+        self._monitor_thread.start()
+
     def start(self):
         if self._running:
             return
@@ -189,31 +202,67 @@ class MouseHookEngine:
 
     def stop(self):
         self._running = False
+        self._monitor_running = False
         self.kvm.stop()
         if self._hook:
             user32.UnhookWindowsHookEx(self._hook)
             self._hook = None
 
-    def _get_active_process_name(self) -> str:
+    def _active_window_monitor_loop(self):
+        """Continuously monitors foreground app transitions for instantaneous profile auto-adjust."""
+        while self._monitor_running:
+            try:
+                time.sleep(0.3)
+                if not self._running:
+                    continue
+                cur_proc = self._get_active_process_name()
+                self._check_profile_transition(cur_proc)
+            except Exception:
+                pass
+
+    def _get_active_process_name(self, pt=None) -> str:
         try:
-            hwnd = user32.GetForegroundWindow()
+            hwnd = None
+            if pt:
+                # Check root window under pointer for multi-monitor cursor hover
+                hwnd_pt = user32.WindowFromPoint(pt)
+                if hwnd_pt:
+                    hwnd = user32.GetAncestor(hwnd_pt, 2)  # GA_ROOT
+            if not hwnd:
+                hwnd = user32.GetForegroundWindow()
             if not hwnd:
                 return ""
+
+            # Check fast in-memory cache (250ms TTL per HWND)
+            now = time.time()
+            if hwnd == self._cached_hwnd and (now - self._cached_hwnd_time) < 0.25:
+                return self._cached_proc_name
+
             pid = wintypes.DWORD()
             user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-            h_proc = kernel32.OpenProcess(0x1000, False, pid)
+            if not pid.value:
+                return ""
+
+            h_proc = kernel32.OpenProcess(0x1000, False, pid.value)
             if not h_proc:
                 return ""
+
             buf = ctypes.create_unicode_buffer(512)
             size = wintypes.DWORD(512)
             kernel32.QueryFullProcessImageNameW(h_proc, 0, buf, ctypes.byref(size))
             kernel32.CloseHandle(h_proc)
-            return os.path.basename(buf.value).lower()
+
+            proc_name = os.path.basename(buf.value).lower()
+            self._cached_hwnd = hwnd
+            self._cached_hwnd_time = now
+            self._cached_proc_name = proc_name
+            return proc_name
         except Exception:
             return ""
 
-    def _get_active_profile(self) -> dict:
-        cur_proc = self._get_active_process_name()
+    def _get_active_profile(self, cur_proc: str = None) -> dict:
+        if cur_proc is None:
+            cur_proc = self._get_active_process_name()
         profiles = self.cfg.get("profiles", [])
         if cur_proc:
             for p in profiles:
@@ -224,6 +273,24 @@ class MouseHookEngine:
             if p.get("process", "").strip() == "*":
                 return p
         return profiles[0] if profiles else {}
+
+    def _check_profile_transition(self, cur_proc: str = None, pt=None):
+        if cur_proc is None:
+            cur_proc = self._get_active_process_name(pt)
+        active_prof = self._get_active_profile(cur_proc)
+        p_name = active_prof.get("name", "Default (Global)")
+        if p_name != self.current_active_profile_name:
+            old_name = self.current_active_profile_name
+            self.current_active_profile_name = p_name
+            self.current_proc_name = cur_proc
+            if self.on_profile_change:
+                try:
+                    self.on_profile_change(active_prof, cur_proc)
+                except Exception:
+                    pass
+            if self.cfg.get("general", {}).get("notify_on_profile_switch", True) and old_name != "":
+                disp_proc = cur_proc.capitalize() if cur_proc else "Universal"
+                self.osd.show_toast(f"Profile: {p_name}", f"Auto-adjusted for {disp_proc}", duration_ms=1300)
 
     def _execute_action(self, action_str: str):
         if not action_str or action_str.startswith("** No Change"):
@@ -350,14 +417,18 @@ class MouseHookEngine:
             return user32.CallNextHookEx(self._hook, nCode, wParam, lParam)
 
         # 0. Check Game Auto-Bypass
-        cur_proc = self._get_active_process_name()
+        cur_proc = self._get_active_process_name(pt)
         if self.cfg.get("general", {}).get("game_auto_bypass", True):
             blacklist = self.cfg.get("general", {}).get("game_blacklist", [])
             if cur_proc in [x.lower() for x in blacklist]:
                 return user32.CallNextHookEx(self._hook, nCode, wParam, lParam)
 
+        # Trigger live profile auto-adjust check if needed
+        if wParam != WM_MOUSEMOVE:
+            self._check_profile_transition(cur_proc, pt)
+
         modules = self.cfg.get("modules", {})
-        active_prof = self._get_active_profile()
+        active_prof = self._get_active_profile(cur_proc)
         prof_buttons = active_prof.get("buttons", {})
 
         # Forward remote KVM input if controlling external device
@@ -505,12 +576,17 @@ class MouseHookEngine:
             return 1
 
         dev_cfg = modules.get("device_switcher", {})
-        if dev_cfg.get("enabled", False):
-            threshold = dev_cfg.get("hold_threshold_ms", 260) / 1000.0
+        dev_enabled = dev_cfg.get("enabled", False)
+        pin_enabled = modules.get("middle_click_pin_ontop", {}).get("enabled", False)
+        m_action = prof_buttons.get("Middle Button", "")
+        has_m_action = m_action and not m_action.startswith("** No Change")
 
-            if wParam == WM_MBUTTONDOWN:
-                self.mbutton_down_time = time.time()
-                self.mbutton_is_held = False
+        if wParam == WM_MBUTTONDOWN:
+            self.mbutton_down_time = time.time()
+            self.mbutton_is_held = False
+
+            if dev_enabled:
+                threshold = dev_cfg.get("hold_threshold_ms", 260) / 1000.0
                 self.current_device_selection = dev_cfg.get("active_device_index", 0)
 
                 def trigger_hold_menu():
@@ -522,30 +598,37 @@ class MouseHookEngine:
                 self.mbutton_hold_timer = threading.Timer(threshold, trigger_hold_menu)
                 self.mbutton_hold_timer.start()
 
-            elif wParam == WM_MOUSEWHEEL and self.mbutton_is_held:
-                devices = dev_cfg.get("devices", [])
-                delta = ctypes.c_short(struct.mouseData >> 16).value
-                if delta > 0:
-                    self.current_device_selection = (self.current_device_selection - 1) % len(devices)
-                else:
-                    self.current_device_selection = (self.current_device_selection + 1) % len(devices)
-                self.osd.show_device_switcher(devices, self.current_device_selection)
+            # If middle button has a custom action, or device switcher or titlebar pin is enabled,
+            # intercept down so raw middle click doesn't trigger unwanted host behaviors
+            if has_m_action or dev_enabled or pin_enabled:
                 return 1
+            return user32.CallNextHookEx(self._hook, nCode, wParam, lParam)
 
-            elif wParam == WM_MBUTTONUP:
-                if self.mbutton_hold_timer:
-                    self.mbutton_hold_timer.cancel()
+        elif wParam == WM_MOUSEWHEEL and self.mbutton_is_held and dev_enabled:
+            devices = dev_cfg.get("devices", [])
+            delta = ctypes.c_short(struct.mouseData >> 16).value
+            if delta > 0:
+                self.current_device_selection = (self.current_device_selection - 1) % len(devices)
+            else:
+                self.current_device_selection = (self.current_device_selection + 1) % len(devices)
+            self.osd.show_device_switcher(devices, self.current_device_selection)
+            return 1
 
-                duration = time.time() - self.mbutton_down_time
-                self.mbutton_down_time = 0
+        elif wParam == WM_MBUTTONUP:
+            if self.mbutton_hold_timer:
+                self.mbutton_hold_timer.cancel()
+                self.mbutton_hold_timer = None
 
-                if self.mbutton_is_held:
-                    self.mbutton_is_held = False
-                    self.osd.hide_device_switcher()
-                    dev_cfg["active_device_index"] = self.current_device_selection
-                    devices = dev_cfg.get("devices", [])
+            duration = time.time() - self.mbutton_down_time if self.mbutton_down_time > 0 else 0
+            self.mbutton_down_time = 0
+
+            if self.mbutton_is_held:
+                self.mbutton_is_held = False
+                self.osd.hide_device_switcher()
+                dev_cfg["active_device_index"] = self.current_device_selection
+                devices = dev_cfg.get("devices", [])
+                if self.current_device_selection < len(devices):
                     target = devices[self.current_device_selection]
-
                     if target.get("is_local", False):
                         self.kvm.disconnect_remote()
                         self.osd.show_toast(f"Active Device: {target.get('name')}", "Controlling Local PC")
@@ -557,35 +640,48 @@ class MouseHookEngine:
                             on_success=lambda ip: self.osd.show_toast(f"Connected to {target.get('name')}", "Remote KVM Active"),
                             on_fail=lambda ip, err: self.osd.show_toast("Remote Connection Failed", "Falling back to Local PC")
                         )
-                    return 1
+                return 1
 
-                # Check Title Bar Pin
-                if duration < threshold and modules.get("middle_click_pin_ontop", {}).get("enabled", False):
-                    hwnd = user32.WindowFromPoint(pt)
-                    root_hwnd = user32.GetAncestor(hwnd, 2)
-                    if root_hwnd:
-                        hit = user32.SendMessageW(root_hwnd, 0x0084, 0, (pt.y << 16) | (pt.x & 0xFFFF))
-                        if hit == 2:  # HTCAPTION
-                            self._toggle_always_on_top(root_hwnd)
-                            return 1
+            # Check Title Bar Pin
+            if pin_enabled and duration < 0.35:
+                hwnd = user32.WindowFromPoint(pt)
+                root_hwnd = user32.GetAncestor(hwnd, 2)
+                if root_hwnd:
+                    hit = user32.SendMessageW(root_hwnd, 0x0084, 0, (pt.y << 16) | (pt.x & 0xFFFF))
+                    if hit == 2:  # HTCAPTION
+                        self._toggle_always_on_top(root_hwnd)
+                        return 1
 
-                m_action = prof_buttons.get("Middle Button", "")
-                if m_action and not m_action.startswith("** No Change"):
-                    self._execute_action(m_action)
-                    return 1
+            if has_m_action:
+                self._execute_action(m_action)
+                return 1
+
+            # Passthrough middle click: if down was intercepted for hold gestures, replay clean click!
+            if dev_enabled or pin_enabled:
+                user32.mouse_event(MOUSEEVENTF_MIDDLEDOWN, 0, 0, 0, 0)
+                user32.mouse_event(MOUSEEVENTF_MIDDLEUP, 0, 0, 0, 0)
+                return 1
+
+            return user32.CallNextHookEx(self._hook, nCode, wParam, lParam)
 
         # ==========================================
-        # 6. KINETIC SMOOTH SCROLL (PHYSICS MOMENTUM)
+        # 6. KINETIC SMOOTH SCROLL (PHYSICS MOMENTUM) & WHEEL REMAP
         # ==========================================
-        sc_cfg = modules.get("smooth_scroll", {})
-        if wParam == WM_MOUSEWHEEL and sc_cfg.get("enabled", False) and not self.mbutton_is_held:
-            raw_delta = ctypes.c_short(struct.mouseData >> 16).value
-            if sc_cfg.get("reverse_direction", False):
-                raw_delta = -raw_delta
+        if wParam == WM_MOUSEWHEEL and not self.mbutton_is_held:
+            delta = ctypes.c_short(struct.mouseData >> 16).value
+            w_action = prof_buttons.get("Wheel Up" if delta > 0 else "Wheel Down", "")
+            if w_action and not w_action.startswith("** No Change"):
+                self._execute_action(w_action)
+                return 1
 
-            free_spin = sc_cfg.get("free_spin_simulation", True)
-            self.kinetic_scroll.add_delta(raw_delta, free_spin=free_spin)
-            return 1  # Intercept jerky hardware notch!
+            sc_cfg = modules.get("smooth_scroll", {})
+            if sc_cfg.get("enabled", False):
+                raw_delta = delta
+                if sc_cfg.get("reverse_direction", False):
+                    raw_delta = -raw_delta
+                free_spin = sc_cfg.get("free_spin_simulation", True)
+                self.kinetic_scroll.add_delta(raw_delta, free_spin=free_spin)
+                return 1  # Intercept jerky hardware notch!
 
         # ==========================================
         # 7. SMART BUTTON REMAP (BUTTON 4 & 5) + AI RING
@@ -607,7 +703,7 @@ class MouseHookEngine:
 
             elif wParam == WM_XBUTTONUP:
                 if btn_id == XBUTTON1:
-                    dur = time.time() - self.xbutton1_down_time
+                    dur = time.time() - self.xbutton1_down_time if self.xbutton1_down_time > 0 else 0
                     self.xbutton1_down_time = 0
 
                     if self.is_canvas_panning:
@@ -624,10 +720,14 @@ class MouseHookEngine:
                     if action and not action.startswith("** No Change"):
                         self._execute_action(action)
                         return 1
-                    return user32.CallNextHookEx(self._hook, nCode, wParam, lParam)
+                    else:
+                        # Passthrough: Replay native XBUTTON1 down + up so Back works 100% in all apps
+                        user32.mouse_event(MOUSEEVENTF_XDOWN, 0, 0, XBUTTON1, 0)
+                        user32.mouse_event(MOUSEEVENTF_XUP, 0, 0, XBUTTON1, 0)
+                        return 1
 
                 elif btn_id == XBUTTON2:
-                    dur = time.time() - self.xbutton2_down_time
+                    dur = time.time() - self.xbutton2_down_time if self.xbutton2_down_time > 0 else 0
                     self.xbutton2_down_time = 0
                     now = time.time()
 
@@ -649,7 +749,11 @@ class MouseHookEngine:
                     if action and not action.startswith("** No Change"):
                         self._execute_action(action)
                         return 1
-                    return user32.CallNextHookEx(self._hook, nCode, wParam, lParam)
+                    else:
+                        # Passthrough: Replay native XBUTTON2 down + up so Forward works 100% in all apps
+                        user32.mouse_event(MOUSEEVENTF_XDOWN, 0, 0, XBUTTON2, 0)
+                        user32.mouse_event(MOUSEEVENTF_XUP, 0, 0, XBUTTON2, 0)
+                        return 1
 
         return user32.CallNextHookEx(self._hook, nCode, wParam, lParam)
 

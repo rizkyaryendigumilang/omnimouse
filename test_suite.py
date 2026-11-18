@@ -34,7 +34,17 @@ def test_config():
     assert "profiles" in cfg, "Profiles key missing in config"
     profiles = cfg["profiles"]
     assert len(profiles) >= 24, f"Expected 24 profiles, found {len(profiles)}"
-    print(f"  ✓ Found {len(profiles)} profiles. Default: {profiles[0]['name']}")
+
+    # Validate optimized Default (Global) bindings
+    default_p = profiles[0]
+    assert default_p["name"] == "Default (Global)", "Default profile not at index 0"
+    btns = default_p["buttons"]
+    assert btns["Button 4 (Side Down)"] == "** No Change (Passthrough) **", "Button 4 Side Down should be Passthrough"
+    assert btns["Button 5 (Side Up)"] == "** No Change (Passthrough) **", "Button 5 Side Up should be Passthrough"
+    assert "Clipboard History" in btns["Button 4 (Long Press)"], "Button 4 Long Press should be Clipboard History"
+    assert "Snipping Tool" in btns["Button 5 (Long Press)"], "Button 5 Long Press should be Snipping Tool"
+    assert btns["Middle Button"] == "** No Change (Passthrough) **", "Middle Button should be Passthrough"
+    print(f"  ✓ Found {len(profiles)} profiles. Default: {default_p['name']} (Ergonomic settings verified)")
     return True
 
 def test_registry_startup():
@@ -47,20 +57,21 @@ def test_registry_startup():
     return True
 
 def test_kvm_socket():
-    print("[TEST 3/7] Testing KVM Network Socket Server (Port 15100)...")
-    kvm = network_kvm.KVMManager(port=15100)
+    print("[TEST 3/7] Testing KVM Network Socket Server (Protocol & Packet Dispatch)...")
+    test_port = 15108
+    kvm = network_kvm.KVMManager(port=test_port)
     kvm.start_server()
     time.sleep(0.2)
 
     # Test client connection to local server
     test_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     test_sock.settimeout(2.0)
-    test_sock.connect(("127.0.0.1", 15100))
+    test_sock.connect(("127.0.0.1", test_port))
     test_sock.sendall(b"MOVE 0 0\n")
     time.sleep(0.1)
     test_sock.close()
     kvm.stop()
-    print("  ✓ KVM Server accepted connection & processed packet on port 15100")
+    print(f"  ✓ KVM Server accepted connection & processed packet on test port {test_port}")
     return True
 
 def test_kinetic_scroll():
@@ -110,9 +121,19 @@ def test_hook_engine():
     proc = engine._get_active_process_name()
     print(f"  ✓ Active foreground process detected: '{proc}'")
 
-    # Test profile matching
+    # Test profile matching & auto-adjust transitions
     prof = engine._get_active_profile()
     print(f"  ✓ Matched active profile: '{prof.get('name')}'")
+
+    prof_code = engine._get_active_profile("code.exe")
+    assert "Visual Studio Code" in prof_code["name"], f"Failed to auto-adjust for VS Code: {prof_code['name']}"
+    prof_chrome = engine._get_active_profile("chrome.exe")
+    assert "Google Chrome" in prof_chrome["name"], f"Failed to auto-adjust for Chrome: {prof_chrome['name']}"
+    prof_excel = engine._get_active_profile("excel.exe")
+    assert "Microsoft Excel" in prof_excel["name"], f"Failed to auto-adjust for Excel: {prof_excel['name']}"
+    prof_unknown = engine._get_active_profile("notepad.exe")
+    assert prof_unknown["name"] == "Default (Global)", f"Failed fallback to Default: {prof_unknown['name']}"
+    print("  ✓ Application auto-adjust logic verified for VS Code, Chrome, Excel, and Universal fallback")
 
     # Test hook installation
     engine.start()

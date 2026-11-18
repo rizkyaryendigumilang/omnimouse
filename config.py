@@ -9,6 +9,8 @@ import sys
 
 ACTION_PRESETS = [
     "** No Change (Passthrough) **",
+    "Back (Alt+Left)",
+    "Forward (Alt+Right)",
     "Undo (Ctrl+Z)",
     "Redo (Ctrl+Y)",
     "Copy (Ctrl+C)",
@@ -20,7 +22,10 @@ ACTION_PRESETS = [
     "Reopen Closed Tab (Ctrl+Shift+T)",
     "New Tab (Ctrl+T)",
     "Refresh / Reload (F5)",
+    "Clipboard History (Win+V)",
     "Snipping Tool / Screenshot (Win+Shift+S)",
+    "Windows Search (Win+S)",
+    "PowerToys Run (Alt+Space)",
     "Show Desktop (Win+D)",
     "Task View (Win+Tab)",
     "Lock Workstation (Win+L)",
@@ -48,12 +53,12 @@ BUTTON_KEYS = [
     "Wheel Down"
 ]
 
-DEFAULT_PROFILES = [   {   'buttons': {   'Button 4 (Long Press)': 'Snipping Tool (Win+Shift+S)',
-                       'Button 4 (Side Down)': 'Clipboard History (Win+V)',
-                       'Button 5 (Long Press)': 'Task View (Win+Tab)',
-                       'Button 5 (Side Up)': 'Snipping Tool (Win+Shift+S)',
+DEFAULT_PROFILES = [   {   'buttons': {   'Button 4 (Long Press)': 'Clipboard History (Win+V)',
+                       'Button 4 (Side Down)': '** No Change (Passthrough) **',
+                       'Button 5 (Long Press)': 'Snipping Tool / Screenshot (Win+Shift+S)',
+                       'Button 5 (Side Up)': '** No Change (Passthrough) **',
                        'Left Button': '** No Change (Passthrough) **',
-                       'Middle Button': 'PowerToys Run (Alt+Space)',
+                       'Middle Button': '** No Change (Passthrough) **',
                        'Right Button': '** No Change (Passthrough) **',
                        'Wheel Down': '** No Change (Passthrough) **',
                        'Wheel Up': '** No Change (Passthrough) **'},
@@ -343,6 +348,8 @@ DEFAULT_CONFIG = {
         "start_with_windows": True,
         "minimize_to_tray_on_close": True,
         "notify_on_device_switch": True,
+        "notify_on_profile_switch": True,
+        "auto_follow_profile_in_gui": True,
         "game_auto_bypass": True,
         "game_blacklist": [
             "pointblank.exe",
