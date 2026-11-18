@@ -36,7 +36,7 @@
       "devices": [
         {
           "id": 1,
-          "name": "KIKY (PC Ini)",
+          "name": "KIKY PC",
           "ip": "127.0.0.1",
           "port": 15100,
           "is_local": true
