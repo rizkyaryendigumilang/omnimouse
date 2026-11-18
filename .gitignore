@@ -13,3 +13,4 @@ dist/
 scratch/
 .vscode/
 .idea/
+*.exe
