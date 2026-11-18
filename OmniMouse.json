@@ -26,7 +26,7 @@
       "enabled": true,
       "inertia_factor": 0.88,
       "free_spin_simulation": true,
-      "reverse_direction": false
+      "reverse_direction": true
     },
     "device_switcher": {
       "enabled": true,

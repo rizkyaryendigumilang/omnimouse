@@ -13,6 +13,7 @@ import ctypes
 from ctypes import c_int, byref, sizeof
 import tkinter as tk
 from tkinter import simpledialog, messagebox
+from PIL import Image, ImageDraw, ImageTk
 import config
 
 # =============================================================================
@@ -90,17 +91,61 @@ def get_dpi_scale():
         return 1.0
 
 
+_TOGGLE_PHOTO_CACHE = {}
+
+def get_toggle_photo(is_on: bool, w=44, h=24):
+    """Generates a 4x supersampled, Lanczos-filtered retina-grade toggle image."""
+    scale = get_dpi_scale()
+    disp_w = max(20, int(w * scale))
+    disp_h = max(10, int(h * scale))
+    cache_key = (is_on, disp_w, disp_h)
+    
+    if cache_key in _TOGGLE_PHOTO_CACHE:
+        return _TOGGLE_PHOTO_CACHE[cache_key]
+    
+    # 4x supersampling factor for buttery smooth retina antialiasing
+    factor = 4
+    sw = disp_w * factor
+    sh = disp_h * factor
+    
+    track_color = "#30D158" if is_on else "#39393D"
+    
+    img = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    
+    # 1. Antialiased rounded pill track
+    draw.rounded_rectangle([0, 0, sw - 1, sh - 1], radius=sh // 2, fill=track_color)
+    
+    # 2. Antialiased circular thumb
+    margin = 2 * factor
+    diam = sh - (margin * 2)
+    left = (sw - diam - margin) if is_on else margin
+    top = margin
+    
+    draw.ellipse([left, top, left + diam, top + diam], fill="#FFFFFF")
+    
+    # Lanczos antialiased downsampling to exact native display resolution
+    final_img = img.resize((disp_w, disp_h), Image.Resampling.LANCZOS)
+    photo = ImageTk.PhotoImage(final_img)
+    _TOGGLE_PHOTO_CACHE[cache_key] = photo
+    return photo
+
+
 class AppleToggle(tk.Canvas):
     """
-    Tactile toggle switch matching macOS / iOS native controls.
-    DPI-scaled proportions (nominally 44x24 px at 100%), smooth pill geometry, crisp white thumb.
+    Retina-grade Anti-Aliased tactile toggle switch.
+    Rendered with 4x supersampling and Lanczos downsampling via PIL.
+    100% HD, razor-sharp curves, zero jagged edges.
     """
-    def __init__(self, parent, is_on=False, command=None, width=None, height=None):
+    def __init__(self, parent, is_on=False, command=None, width=44, height=24):
+        self.w_base = width
+        self.h_base = height
         scale = get_dpi_scale()
-        self.w = width if width is not None else int(44 * scale)
-        self.h = height if height is not None else int(24 * scale)
+        self.disp_w = max(20, int(width * scale))
+        self.disp_h = max(10, int(height * scale))
+        
         super().__init__(
-            parent, width=self.w, height=self.h, bg=parent["bg"],
+            parent, width=self.disp_w, height=self.disp_h, bg=parent["bg"],
             highlightthickness=0, cursor="hand2"
         )
         self.is_on = is_on
@@ -120,21 +165,9 @@ class AppleToggle(tk.Canvas):
 
     def render(self):
         self.delete("all")
-        bg_col = ACCENT_GREEN if self.is_on else "#39393E"
-        r = self.h / 2
-
-        # Draw anti-aliased pill
-        self.create_arc(0, 0, self.h, self.h, start=90, extent=180, fill=bg_col, outline="")
-        self.create_arc(self.w - self.h, 0, self.w, self.h, start=270, extent=180, fill=bg_col, outline="")
-        self.create_rectangle(r, 0, self.w - r, self.h, fill=bg_col, outline="")
-
-        # Tactile thumb
-        thumb_r = r - 2
-        thumb_x = (self.w - r) if self.is_on else r
-        self.create_oval(
-            thumb_x - thumb_r, 2, thumb_x + thumb_r, self.h - 2,
-            fill="#FFFFFF", outline=""
-        )
+        photo = get_toggle_photo(self.is_on, self.w_base, self.h_base)
+        self._current_photo = photo
+        self.create_image(0, 0, anchor="nw", image=photo)
 
 
 class AppleDropdown(tk.Frame):
