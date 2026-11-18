@@ -1,0 +1,15 @@
+# Python & Bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+*.spec
+
+# PyInstaller Build artifacts
+build/
+dist/
+
+# Logs & temp
+*.log
+scratch/
+.vscode/
+.idea/
