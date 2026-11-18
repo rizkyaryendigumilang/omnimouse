@@ -5,6 +5,22 @@ Entry point linking Hook, OSD, Tray, and Modern GUI.
 
 import sys
 import os
+import ctypes
+
+# Enable Windows 10/11 Per-Monitor V2 High-DPI Awareness BEFORE GUI initialization
+try:
+    # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
+    ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+except Exception:
+    try:
+        # PROCESS_PER_MONITOR_DPI_AWARE = 2
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
 import tkinter as tk
 import config
 from osd import OSDManager

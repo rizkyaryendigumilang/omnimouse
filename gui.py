@@ -79,20 +79,32 @@ def apply_windows_dark_titlebar(window):
         pass
 
 
+def get_dpi_scale():
+    """Detects current screen DPI scale factor."""
+    try:
+        hdc = ctypes.windll.user32.GetDC(0)
+        dpi = ctypes.windll.gdi32.GetDeviceCaps(hdc, 88) # LOGPIXELSX
+        ctypes.windll.user32.ReleaseDC(0, hdc)
+        return max(1.0, dpi / 96.0)
+    except Exception:
+        return 1.0
+
+
 class AppleToggle(tk.Canvas):
     """
     Tactile toggle switch matching macOS / iOS native controls.
-    Proportions: 42x22 px, smooth pill geometry, crisp white thumb.
+    DPI-scaled proportions (nominally 44x24 px at 100%), smooth pill geometry, crisp white thumb.
     """
-    def __init__(self, parent, is_on=False, command=None, width=42, height=22):
+    def __init__(self, parent, is_on=False, command=None, width=None, height=None):
+        scale = get_dpi_scale()
+        self.w = width if width is not None else int(44 * scale)
+        self.h = height if height is not None else int(24 * scale)
         super().__init__(
-            parent, width=width, height=height, bg=parent["bg"],
+            parent, width=self.w, height=self.h, bg=parent["bg"],
             highlightthickness=0, cursor="hand2"
         )
         self.is_on = is_on
         self.command = command
-        self.w = width
-        self.h = height
         self.bind("<Button-1>", self._click)
         self.render()
 

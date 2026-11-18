@@ -13,7 +13,7 @@ if not exist "%PYINSTALLER_PATH%" (
     exit /b 1
 )
 
-"%PYINSTALLER_PATH%" --onefile --noconsole --name "OmniMouse" --clean main.py
+"%PYINSTALLER_PATH%" --onefile --noconsole --name "OmniMouse" --manifest "app.manifest" --clean main.py
 
 if exist "dist\OmniMouse.exe" (
     copy /y "dist\OmniMouse.exe" "OmniMouse.exe"
