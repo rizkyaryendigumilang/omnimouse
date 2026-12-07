@@ -65,10 +65,10 @@ pub fn run_unix_gui(cfg: Arc<RwLock<AppConfig>>, kvm: Arc<KVMManager>) {
             visuals.window_fill = BG_CARD;
             visuals.extreme_bg_color = BG_INPUT;
             visuals.widgets.noninteractive.bg_fill = BG_CARD;
-            visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
+            visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT_PRIMARY);
             visuals.widgets.inactive.bg_fill = BG_CARD_ROW;
             visuals.widgets.hovered.bg_fill = Color32::from_rgb(0x2D, 0x2D, 0x33);
-            visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT_BLUE);
+            visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, ACCENT_BLUE);
             visuals.selection.bg_fill = ACCENT_BLUE;
             cc.egui_ctx.set_visuals(visuals);
             Ok(Box::new(UnixOmniMouseApp::new(cfg, kvm)))
@@ -173,7 +173,7 @@ impl UnixOmniMouseApp {
     fn card_frame() -> egui::Frame {
         egui::Frame::none()
             .fill(BG_CARD)
-            .stroke(Stroke::new(1.0, BORDER_CARD))
+            .stroke(Stroke::new(1.0_f32, BORDER_CARD))
             .inner_margin(egui::Margin::symmetric(18.0, 14.0))
             .rounding(Rounding::same(4.0))
     }
@@ -207,66 +207,6 @@ impl UnixOmniMouseApp {
         };
         ui.add(egui::Button::new(RichText::new(txt).color(TEXT_PRIMARY)).fill(bg))
             .clicked()
-        if let Some(del_idx) = self.pending_delete_idx {
-            let prof_label = self
-                .cfg
-                .read()
-                .ok()
-                .and_then(|c| c.profiles.get(del_idx).map(|p| p.name.clone()))
-                .unwrap_or_default();
-            egui::Window::new("Confirm Delete Profile")
-                .collapsible(false)
-                .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-                .show(ctx, |ui| {
-                    ui.label(format!("Remove profile '{}'?", prof_label));
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        if ui.button("Cancel").clicked() {
-                            self.pending_delete_idx = None;
-                        }
-                        if ui.add(egui::Button::new("Delete").fill(ACCENT_RED)).clicked() {
-                            if let Ok(mut c) = self.cfg.write() {
-                                if del_idx > 0 && del_idx < c.profiles.len() {
-                                    c.profiles.remove(del_idx);
-                                    self.selected_profile_idx = del_idx.saturating_sub(1);
-                                }
-                            }
-                            self.save();
-                            self.pending_delete_idx = None;
-                        }
-                    });
-                });
-        }
-
-        if let Some(btn_key) = self.custom_keystroke_btn.clone() {
-            egui::Window::new("Custom Keystroke")
-                .collapsible(false)
-                .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-                .show(ctx, |ui| {
-                    ui.label(format!("Enter keystroke combo for {} (e.g. Ctrl+Shift+K):", btn_key));
-                    ui.text_edit_singleline(&mut self.custom_keystroke_buf);
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        if ui.button("Cancel").clicked() {
-                            self.custom_keystroke_btn = None;
-                        }
-                        if ui.add(egui::Button::new("Set").fill(ACCENT_BLUE)).clicked()
-                            && !self.custom_keystroke_buf.trim().is_empty()
-                        {
-                            let combo = format!("Custom ({})", self.custom_keystroke_buf.trim());
-                            if let Ok(mut c) = self.cfg.write() {
-                                if let Some(prof) = c.profiles.get_mut(self.selected_profile_idx) {
-                                    prof.buttons.insert(btn_key.clone(), combo);
-                                }
-                            }
-                            self.save();
-                            self.custom_keystroke_btn = None;
-                        }
-                    });
-                });
-        }
     }
 }
 
@@ -312,7 +252,7 @@ impl eframe::App for UnixOmniMouseApp {
             .frame(
                 egui::Frame::none()
                     .fill(BG_SIDEBAR)
-                    .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                    .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
                     .inner_margin(egui::Margin::symmetric(14.0, 20.0)),
             )
             .show(ctx, |ui| {
@@ -988,65 +928,5 @@ impl UnixOmniMouseApp {
                 self.save();
             }
         });
-        if let Some(del_idx) = self.pending_delete_idx {
-            let prof_label = self
-                .cfg
-                .read()
-                .ok()
-                .and_then(|c| c.profiles.get(del_idx).map(|p| p.name.clone()))
-                .unwrap_or_default();
-            egui::Window::new("Confirm Delete Profile")
-                .collapsible(false)
-                .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-                .show(ctx, |ui| {
-                    ui.label(format!("Remove profile '{}'?", prof_label));
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        if ui.button("Cancel").clicked() {
-                            self.pending_delete_idx = None;
-                        }
-                        if ui.add(egui::Button::new("Delete").fill(ACCENT_RED)).clicked() {
-                            if let Ok(mut c) = self.cfg.write() {
-                                if del_idx > 0 && del_idx < c.profiles.len() {
-                                    c.profiles.remove(del_idx);
-                                    self.selected_profile_idx = del_idx.saturating_sub(1);
-                                }
-                            }
-                            self.save();
-                            self.pending_delete_idx = None;
-                        }
-                    });
-                });
-        }
-
-        if let Some(btn_key) = self.custom_keystroke_btn.clone() {
-            egui::Window::new("Custom Keystroke")
-                .collapsible(false)
-                .resizable(false)
-                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-                .show(ctx, |ui| {
-                    ui.label(format!("Enter keystroke combo for {} (e.g. Ctrl+Shift+K):", btn_key));
-                    ui.text_edit_singleline(&mut self.custom_keystroke_buf);
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        if ui.button("Cancel").clicked() {
-                            self.custom_keystroke_btn = None;
-                        }
-                        if ui.add(egui::Button::new("Set").fill(ACCENT_BLUE)).clicked()
-                            && !self.custom_keystroke_buf.trim().is_empty()
-                        {
-                            let combo = format!("Custom ({})", self.custom_keystroke_buf.trim());
-                            if let Ok(mut c) = self.cfg.write() {
-                                if let Some(prof) = c.profiles.get_mut(self.selected_profile_idx) {
-                                    prof.buttons.insert(btn_key.clone(), combo);
-                                }
-                            }
-                            self.save();
-                            self.custom_keystroke_btn = None;
-                        }
-                    });
-                });
-        }
     }
 }
