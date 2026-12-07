@@ -32,32 +32,37 @@ use windows_sys::Win32::Graphics::Dwm::{
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, ClientToScreen, CreateSolidBrush, DeleteObject, EndPaint, GetDC, GetDeviceCaps,
-    GetTextExtentPoint32W, InvalidateRect, ReleaseDC, SelectObject, SetBkColor, SetBkMode,
-    SetTextColor, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK,
-    HBRUSH, HDC, HFONT, LOGPIXELSX, PAINTSTRUCT, TRANSPARENT,
+    GetMonitorInfoW, GetTextExtentPoint32W, InvalidateRect, MonitorFromWindow, ReleaseDC,
+    SelectObject, SetBkColor, SetBkMode, SetTextColor, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT,
+    DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, HBRUSH, HDC, HFONT, LOGPIXELSX, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST, PAINTSTRUCT, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, ReleaseCapture, SetCapture, SetFocus, TrackMouseEvent, TME_LEAVE,
+    EnableWindow, GetKeyState, ReleaseCapture, SetCapture, SetFocus, TrackMouseEvent, TME_LEAVE,
     TRACKMOUSEEVENT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW,
-    GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW, KillTimer, LoadCursorW, MessageBoxW,
-    MoveWindow, PostMessageW, PostQuitMessage, SendMessageW, SetCursor, SetForegroundWindow,
-    SetTimer, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, CW_USEDEFAULT,
-    ES_AUTOHSCROLL, ES_MULTILINE, ES_WANTRETURN, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDYES,
-    MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO, MINMAXINFO, MSG,
-    SM_CXSCREEN, SM_CYSCREEN, SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, SW_SHOW, WM_ACTIVATE, WM_APP,
-    WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_DESTROY, WM_ERASEBKGND, WM_GETMINMAXINFO,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT,
-    WM_RBUTTONUP, WM_SETFONT, WM_SETICON, WM_SIZE, WM_TIMER, WS_CHILD, WS_CLIPCHILDREN,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
-    WS_VSCROLL,
+    CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, DispatchMessageW, GetClientRect,
+    GetMessageW, GetSystemMetrics, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+    KillTimer, LoadCursorW, MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, SendMessageW,
+    SetCursor, SetForegroundWindow, SetTimer, SetWindowPos, SetWindowTextW, ShowWindow,
+    TranslateMessage, CW_USEDEFAULT, ES_AUTOHSCROLL, ES_MULTILINE, ES_NUMBER, ES_WANTRETURN,
+    HICON, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDYES, MB_ICONINFORMATION, MB_ICONQUESTION,
+    MB_ICONWARNING, MB_OK, MB_YESNO, MINMAXINFO, MSG, SM_CXSCREEN, SM_CYSCREEN, SWP_SHOWWINDOW,
+    SW_HIDE, SW_RESTORE, SW_SHOW, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT,
+    WM_DESTROY, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP, WM_SETFONT, WM_SETICON, WM_SIZE,
+    WM_TIMER, WS_CHILD, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
+    WS_POPUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_CAPTURECHANGED: u32 = 0x0215;
+const WM_KEYDOWN: u32 = 0x0100;
+const WM_DPICHANGED: u32 = 0x02E0;
+const VK_RETURN_KEY: usize = 0x0D;
+const VK_ESCAPE_KEY: usize = 0x1B;
 
 // =============================================================================
 // DESIGN SYSTEM TOKENS (macOS Sequoia Dark Mode - Solid & Opaque, Zero Glass)
@@ -98,6 +103,16 @@ const TIMER_SAVE_FLASH: usize = 102;
 const ID_EDIT_DEV_NAME_BASE: isize = 2001; // 2001, 2002, 2003
 const ID_EDIT_DEV_IP_BASE: isize = 2011; // 2011, 2012, 2013
 const ID_EDIT_BLACKLIST: isize = 2020;
+const ID_EDIT_DEV_PORT_BASE: isize = 2031; // 2031, 2032, 2033
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GeneralToggleKind {
+    StartWithWindows,
+    MinimizeToTray,
+    NotifyDeviceSwitch,
+    GameAutoBypass,
+    WindowResize,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TabId {
@@ -126,6 +141,9 @@ enum HitTarget {
     ButtonDropdown(usize),
     ApplyRemapBtn,
     FeatureToggle(usize),
+    GeneralToggle(GeneralToggleKind),
+    SmartHoldStep(i64),
+    VolStep(i32),
     ScrollFreeSpinToggle,
     ScrollReverseToggle,
     ScrollInertiaSlider,
@@ -271,6 +289,8 @@ struct AppUiState {
     hook: Arc<MouseHookEngine>,
     osd: OSDManager,
     tray: Option<TrayIcon>,
+    big_icon: HICON,
+    big_icon_owned: bool,
 
     active_tab: TabId,
     selected_profile_idx: usize,
@@ -280,6 +300,7 @@ struct AppUiState {
 
     // Scroll Physics working value
     scroll_inertia: f64,
+    wheel_accum: i32,
 
     // Devices tab state
     local_hostname: String,
@@ -287,8 +308,11 @@ struct AppUiState {
     device_hold_ms: u64,
     ping_states: [PingState; DEVICE_SLOTS],
     is_scanning: bool,
+    devices_dirty: bool,
+    games_dirty: bool,
     edit_dev_names: [HWND; DEVICE_SLOTS],
     edit_dev_ips: [HWND; DEVICE_SLOTS],
+    edit_dev_ports: [HWND; DEVICE_SLOTS],
 
     // Games tab state
     edit_blacklist: HWND,
@@ -373,12 +397,16 @@ impl AppUiState {
                 if let Some(dev) = c.modules.device_switcher.devices.get(i) {
                     let wn = to_wide(&dev.name);
                     let wip = to_wide(&dev.ip);
+                    let wport = to_wide(&dev.port.to_string());
                     unsafe {
                         if !self.edit_dev_names[i].is_null() {
                             SetWindowTextW(self.edit_dev_names[i], wn.as_ptr());
                         }
                         if !self.edit_dev_ips[i].is_null() {
                             SetWindowTextW(self.edit_dev_ips[i], wip.as_ptr());
+                        }
+                        if !self.edit_dev_ports[i].is_null() {
+                            SetWindowTextW(self.edit_dev_ports[i], wport.as_ptr());
                         }
                     }
                 }
@@ -391,6 +419,8 @@ impl AppUiState {
             }
             self.scroll_inertia = c.modules.smooth_scroll.inertia_factor;
             self.device_hold_ms = c.modules.device_switcher.hold_threshold_ms;
+            self.devices_dirty = false;
+            self.games_dirty = false;
         }
     }
 
@@ -400,6 +430,7 @@ impl AppUiState {
                 .edit_dev_names
                 .iter()
                 .chain(self.edit_dev_ips.iter())
+                .chain(self.edit_dev_ports.iter())
                 .chain(std::iter::once(&self.edit_blacklist))
             {
                 if !h.is_null() {
@@ -415,11 +446,18 @@ impl AppUiState {
         }
         self.active_tab = tab;
         self.scroll_y = 0;
+        self.wheel_accum = 0;
         self.hovered_target = None;
         self.hovered_row_id = None;
         self.save_flash_tab = None;
         self.hide_all_native_edits();
-        if matches!(tab, TabId::Devices | TabId::Games | TabId::Scroll) {
+        if tab == TabId::Scroll {
+            if let Ok(c) = self.cfg.read() {
+                self.scroll_inertia = c.modules.smooth_scroll.inertia_factor;
+            }
+        } else if (tab == TabId::Devices && !self.devices_dirty)
+            || (tab == TabId::Games && !self.games_dirty)
+        {
             self.sync_native_edits_from_cfg();
         }
         compress_process_memory();
@@ -496,6 +534,12 @@ impl AppUiState {
             return;
         }
         let ip = Self::read_edit_text(self.edit_dev_ips[idx]).trim().to_string();
+        let port = Self::read_edit_text(self.edit_dev_ports[idx])
+            .trim()
+            .parse::<u16>()
+            .ok()
+            .filter(|&p| p > 0)
+            .unwrap_or(KVM_DEFAULT_PORT);
         if ip.is_empty() {
             self.ping_states[idx] = PingState::Idle;
             self.invalidate();
@@ -506,7 +550,7 @@ impl AppUiState {
         let pending = Arc::clone(&self.pending_pings);
         let hwnd_val = self.hwnd as usize;
         thread::spawn(move || {
-            let ok = ping_target(&ip, KVM_DEFAULT_PORT, 500);
+            let ok = ping_target(&ip, port, 500);
             if let Ok(mut g) = pending.lock() {
                 g.push((idx, ok));
             }
@@ -645,14 +689,17 @@ impl AppUiState {
         }
         unsafe {
             if visible {
-                MoveWindow(
-                    hwnd_edit,
-                    box_rc.left + pad_x,
-                    box_rc.top + pad_y,
-                    (box_rc.right - box_rc.left - pad_x * 2).max(min_w),
-                    (box_rc.bottom - box_rc.top - pad_y * 2).max(min_h),
-                    1,
-                );
+                let nx = box_rc.left + pad_x;
+                let ny = box_rc.top + pad_y;
+                let nw = (box_rc.right - box_rc.left - pad_x * 2).max(min_w);
+                let nh = (box_rc.bottom - box_rc.top - pad_y * 2).max(min_h);
+                let mut cur: RECT = std::mem::zeroed();
+                let changed = if GetWindowRect(hwnd_edit, &mut cur) != 0 {
+                    (cur.right - cur.left) != nw || (cur.bottom - cur.top) != nh
+                } else {
+                    true
+                };
+                MoveWindow(hwnd_edit, nx, ny, nw, nh, if changed { 1 } else { 0 });
                 ShowWindow(hwnd_edit, SW_SHOW);
             } else {
                 ShowWindow(hwnd_edit, SW_HIDE);
@@ -801,13 +848,13 @@ impl AppUiState {
         }
         draw_text(
             hdc,
-            "Hook Active (Session 1)",
+            "Hook Active (WH_MOUSE_LL)",
             rc(dot_x + self.s(14), card_rc.top + self.s(10), card_rc.right - self.s(10), card_rc.top + self.s(30)),
             self.fonts.label_bold,
             HEX_TEXT_PRIMARY,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE,
         );
-        let ram_txt = format!("RAM: ~{:.1} MB  •  0.0% CPU", self.ram_mb);
+        let ram_txt = format!("RAM: ~{:.1} MB  •  Event-Driven", self.ram_mb);
         draw_text(
             hdc,
             &ram_txt,
@@ -1234,7 +1281,7 @@ impl AppUiState {
             "SYSTEM MODULES & BACKGROUND SERVICES",
         );
 
-        let states = self.cfg.read().map(|c| c.feature_flags()).unwrap_or([false; 11]);
+        let states = self.cfg.read().map(|c| c.feature_flags()).unwrap_or([false; 12]);
 
         let mut ry = card_rc.top + self.s(42);
         let (t1, t2, d1, d2, rp) = (self.s(6), self.s(26), self.s(26), row_h - self.s(6), self.s(64));
@@ -1247,7 +1294,67 @@ impl AppUiState {
             ry += row_h;
         }
 
-        y = card_rc.bottom + self.s(12);
+        // General & System Behavior Card (exposes all missing AppConfig general/timing fields)
+        let (gen_start, gen_tray, gen_dev_toast, gen_bypass, win_resize, smart_hold, vol_step) = self
+            .cfg
+            .read()
+            .map(|c| {
+                (
+                    c.general.start_with_windows,
+                    c.general.minimize_to_tray_on_close,
+                    c.general.notify_on_device_switch,
+                    c.general.game_auto_bypass,
+                    c.modules.anywhere_window_drag.resize_enabled,
+                    c.modules.smart_remap.hold_threshold_ms,
+                    c.modules.taskbar_scroll_volume.volume_step,
+                )
+            })
+            .unwrap_or((true, true, true, true, true, 250, 2));
+
+        y = card_rc.bottom + self.s(14);
+        let g_rows = 7i32;
+        let g_card_rc = rc(left, y, right, y + self.s(46) + g_rows * row_h + self.s(10));
+        let (gl, gr) = self.paint_card_start(
+            hdc,
+            g_card_rc,
+            self.s(18),
+            self.s(14),
+            "GENERAL BEHAVIOR & SENSITIVITY",
+        );
+        let mut gry = g_card_rc.top + self.s(42);
+        let gen_toggles = [
+            (250, "Start with Windows", "Launch OmniMouse Studio automatically on sign-in", gen_start, GeneralToggleKind::StartWithWindows),
+            (251, "Minimize to System Tray on Close", "Hide window to notification tray instead of quitting", gen_tray, GeneralToggleKind::MinimizeToTray),
+            (252, "KVM Device Switch Toast", "Show HUD notification when switching active PC target", gen_dev_toast, GeneralToggleKind::NotifyDeviceSwitch),
+            (253, "Anywhere Window Resize (Alt + Right Click)", "Hold Alt + Right Click anywhere to resize windows", win_resize, GeneralToggleKind::WindowResize),
+            (254, "Automatic Game Bypass", "Suspend remaps & effects while blacklisted games are focused", gen_bypass, GeneralToggleKind::GameAutoBypass),
+        ];
+        for (hid, title, desc, on, kind) in gen_toggles {
+            self.paint_row_shell(hdc, gl, gr, gry, row_h, Some(hid), title, desc, rp, t1, t2, d1, d2);
+            self.paint_toggle(hdc, gr - self.s(4), gry + row_h / 2, on, HitTarget::GeneralToggle(kind));
+            self.paint_divider(hdc, gl, gr, gry + row_h);
+            gry += row_h;
+        }
+
+        // Smart Hold Threshold stepper
+        self.paint_row_shell(hdc, gl, gr, gry, row_h, Some(255), "Side Button Long-Press Hold Threshold", "Hold time before Button 4/5 triggers Long Press remap", self.s(156), t1, t2, d1, d2);
+        let bw = self.s(28);
+        let val_w = self.s(64);
+        let cy = gry + row_h / 2;
+        self.paint_button(hdc, rc(gr - bw * 2 - val_w - self.s(12), cy - self.s(13), gr - bw - val_w - self.s(8), cy + self.s(13)), "-", "secondary", HitTarget::SmartHoldStep(-25), true);
+        draw_text(hdc, &format!("{} ms", smart_hold), rc(gr - bw - val_w - self.s(4), cy - self.s(13), gr - bw - self.s(4), cy + self.s(13)), self.fonts.label_bold, HEX_ACCENT_BLUE, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        self.paint_button(hdc, rc(gr - bw, cy - self.s(13), gr, cy + self.s(13)), "+", "secondary", HitTarget::SmartHoldStep(25), true);
+        self.paint_divider(hdc, gl, gr, gry + row_h);
+        gry += row_h;
+
+        // Taskbar Volume Step stepper
+        self.paint_row_shell(hdc, gl, gr, gry, row_h, Some(256), "Taskbar Hover Volume Step", "Volume step count applied per scroll tick over taskbar", self.s(156), t1, t2, d1, d2);
+        let cy2 = gry + row_h / 2;
+        self.paint_button(hdc, rc(gr - bw * 2 - val_w - self.s(12), cy2 - self.s(13), gr - bw - val_w - self.s(8), cy2 + self.s(13)), "-", "secondary", HitTarget::VolStep(-1), true);
+        draw_text(hdc, &format!("{}x", vol_step), rc(gr - bw - val_w - self.s(4), cy2 - self.s(13), gr - bw - self.s(4), cy2 + self.s(13)), self.fonts.label_bold, HEX_ACCENT_BLUE, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        self.paint_button(hdc, rc(gr - bw, cy2 - self.s(13), gr, cy2 + self.s(13)), "+", "secondary", HitTarget::VolStep(1), true);
+
+        y = g_card_rc.bottom + self.s(12);
         draw_text(
             hdc,
             "Feature state modifications take effect instantly with zero restart required.",
@@ -1377,8 +1484,20 @@ impl AppUiState {
         let info_h = self.s(26);
         let listen_rc = rc(inner_l, info_y, inner_l + self.s(146), info_y + info_h);
         fill_solid(hdc, listen_rc, HEX_BG_CARD_ROW);
-        let listen_lbl = format!("● Port {} Listening", KVM_DEFAULT_PORT);
-        draw_text(hdc, &listen_lbl, listen_rc, self.fonts.caption, HEX_ACCENT_GREEN, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        let listening = self.hook.kvm.is_listening();
+        let listen_lbl = if listening {
+            format!("● Port {} Listening", KVM_DEFAULT_PORT)
+        } else {
+            format!("● Port {} Busy", KVM_DEFAULT_PORT)
+        };
+        draw_text(
+            hdc,
+            &listen_lbl,
+            listen_rc,
+            self.fonts.caption,
+            if listening { HEX_ACCENT_GREEN } else { HEX_ACCENT_RED },
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+        );
 
         let pc_txt = format!("This PC: {} ({})", self.local_hostname, self.local_primary_ip);
         let det_w = self.s(154);
@@ -1435,7 +1554,7 @@ impl AppUiState {
         let mut ry = card2_rc.top + self.s(40);
         for i in 0..DEVICE_SLOTS {
             let badge_txt = if i == 0 { "Target 1 (Local)".to_string() } else { format!("Target {}", i + 1) };
-            let badge_rc = rc(inner_l, ry + self.s(8), inner_l + self.s(112), ry + self.s(36));
+            let badge_rc = rc(inner_l, ry + self.s(8), inner_l + self.s(98), ry + self.s(36));
             fill_solid(hdc, badge_rc, HEX_BG_CARD_ROW);
             draw_text(
                 hdc,
@@ -1446,11 +1565,12 @@ impl AppUiState {
                 DT_CENTER | DT_VCENTER | DT_SINGLELINE,
             );
 
-            let mut fx = badge_rc.right + self.s(10);
-            let mut ip_box_right = fx;
+            let mut fx = badge_rc.right + self.s(8);
+            let mut port_box_right = fx;
             for (lbl, lbl_w, gap, box_w, edit_hwnd) in [
-                ("Name:", 42, 44, 136, self.edit_dev_names[i]),
-                ("IP Address:", 66, 68, 126, self.edit_dev_ips[i]),
+                ("Name:", 38, 40, 102, self.edit_dev_names[i]),
+                ("IP:", 18, 20, 106, self.edit_dev_ips[i]),
+                ("Port:", 30, 32, 52, self.edit_dev_ports[i]),
             ] {
                 draw_text(
                     hdc,
@@ -1463,9 +1583,9 @@ impl AppUiState {
                 let box_rc = rc(fx + self.s(gap), ry + self.s(8), fx + self.s(gap + box_w), ry + self.s(36));
                 box_solid(hdc, box_rc, HEX_BG_INPUT, HEX_BORDER_CARD);
                 let visible_in_vp = box_rc.top >= vp.top + self.s(4) && box_rc.bottom <= vp.bottom - self.s(4);
-                Self::position_child_edit(edit_hwnd, box_rc, self.s(5), self.s(4), 20, 16, visible_in_vp);
-                ip_box_right = box_rc.right;
-                fx = box_rc.right + self.s(12);
+                Self::position_child_edit(edit_hwnd, box_rc, self.s(5), self.s(4), 18, 16, visible_in_vp);
+                port_box_right = box_rc.right;
+                fx = box_rc.right + self.s(8);
             }
 
             let (st_txt, st_col) = match self.ping_states[i] {
@@ -1478,7 +1598,7 @@ impl AppUiState {
                 draw_text(
                     hdc,
                     st_txt,
-                    rc(ip_box_right + self.s(8), ry + self.s(8), (inner_r - self.s(68)).max(ip_box_right + self.s(12)), ry + self.s(36)),
+                    rc(port_box_right + self.s(6), ry + self.s(8), (inner_r - self.s(62)).max(port_box_right + self.s(12)), ry + self.s(36)),
                     self.fonts.caption,
                     st_col,
                     DT_LEFT | DT_VCENTER | DT_SINGLELINE,
@@ -1488,7 +1608,7 @@ impl AppUiState {
             if i > 0 {
                 self.paint_button(
                     hdc,
-                    rc(inner_r - self.s(62), ry + self.s(9), inner_r, ry + self.s(35)),
+                    rc(inner_r - self.s(58), ry + self.s(9), inner_r, ry + self.s(35)),
                     "⚡ Ping",
                     "secondary",
                     HitTarget::PingBtn(i),
@@ -1538,12 +1658,16 @@ impl AppUiState {
         self.paint_slider(hdc, inner_r - self.s(4), tr_y + self.s(22), hold_frac, &hold_badge, HitTarget::DeviceHoldSlider);
 
         y = card3_rc.bottom + self.s(14);
+        let kvm_hint = format!(
+            "Hold Middle Click (>{}ms) anywhere to summon the 3-device switcher capsule.",
+            self.device_hold_ms
+        );
         self.paint_action_bar(
             hdc,
             left,
             right,
             y,
-            "Hold Middle Click (>260ms) anywhere to summon the 3-device switcher capsule.",
+            &kvm_hint,
             self.s(210),
             "Save Devices Configuration",
             self.s(196),
@@ -1562,8 +1686,31 @@ impl AppUiState {
             right,
             y0,
             "Competitive Game Passthrough",
-            "Raw sensor passthrough with 0% input lag for esports titles. Low-level hooks automatically bypass.",
+            "Raw sensor passthrough with 0% input lag for esports titles. Low-level hooks bypass blacklisted apps.",
         );
+
+        let bypass_on = self.cfg.read().map(|c| c.general.game_auto_bypass).unwrap_or(true);
+        let toggle_h = self.s(54);
+        let t_card = rc(left, y, right, y + toggle_h);
+        draw_card_box(hdc, t_card);
+        let (tl, tr) = (t_card.left + self.s(18), t_card.right - self.s(18));
+        self.paint_row_shell(
+            hdc,
+            tl,
+            tr,
+            t_card.top,
+            toggle_h,
+            Some(259),
+            "Enable Automatic Game Bypass",
+            "Bypass all remaps, scroll inertia, and Superpowers when a listed process is focused",
+            self.s(64),
+            self.s(6),
+            self.s(26),
+            self.s(26),
+            toggle_h - self.s(6),
+        );
+        self.paint_toggle(hdc, tr - self.s(4), t_card.top + toggle_h / 2, bypass_on, HitTarget::GeneralToggle(GeneralToggleKind::GameAutoBypass));
+        y = t_card.bottom + self.s(12);
 
         let card_rc = rc(left, y, right, y + self.s(280));
         let (inner_l, inner_r) = self.paint_card_start(
@@ -1571,11 +1718,11 @@ impl AppUiState {
             card_rc,
             self.s(18),
             self.s(14),
-            "BLACKLISTED EXECUTABLES (AUTOMATIC HOOK SUSPENSION)",
+            "BLACKLISTED EXECUTABLES (AUTOMATIC HOOK BYPASS)",
         );
         draw_text(
             hdc,
-            "Whenever one of these processes is in the foreground, OmniMouse automatically unhooks mouse listeners so your competitive games get 100% direct raw mouse input.",
+            "Whenever one of these processes is in the foreground, OmniMouse passes all mouse events through untouched with 0% hook overhead.",
             rc(inner_l, card_rc.top + self.s(36), inner_r, card_rc.top + self.s(74)),
             self.fonts.desc,
             HEX_TEXT_SECONDARY,
@@ -1585,7 +1732,7 @@ impl AppUiState {
         let box_rc = rc(inner_l, card_rc.top + self.s(82), inner_r, card_rc.bottom - self.s(16));
         box_solid(hdc, box_rc, HEX_BG_INPUT, HEX_BORDER_CARD);
 
-        let visible_in_vp = box_rc.top >= vp.top && box_rc.bottom <= vp.bottom + self.s(40);
+        let visible_in_vp = box_rc.top >= vp.top && box_rc.bottom <= vp.bottom;
         Self::position_child_edit(self.edit_blacklist, box_rc, self.s(8), self.s(8), 40, 40, visible_in_vp);
 
         y = card_rc.bottom + self.s(14);
@@ -1721,6 +1868,38 @@ impl AppUiState {
                     }
                 });
             }
+            HitTarget::GeneralToggle(kind) => {
+                self.update_cfg(None, |c| match kind {
+                    GeneralToggleKind::StartWithWindows => {
+                        c.general.start_with_windows = !c.general.start_with_windows;
+                    }
+                    GeneralToggleKind::MinimizeToTray => {
+                        c.general.minimize_to_tray_on_close = !c.general.minimize_to_tray_on_close;
+                    }
+                    GeneralToggleKind::NotifyDeviceSwitch => {
+                        c.general.notify_on_device_switch = !c.general.notify_on_device_switch;
+                    }
+                    GeneralToggleKind::GameAutoBypass => {
+                        c.general.game_auto_bypass = !c.general.game_auto_bypass;
+                    }
+                    GeneralToggleKind::WindowResize => {
+                        c.modules.anywhere_window_drag.resize_enabled =
+                            !c.modules.anywhere_window_drag.resize_enabled;
+                    }
+                });
+            }
+            HitTarget::SmartHoldStep(delta) => {
+                self.update_cfg(None, |c| {
+                    let cur = c.modules.smart_remap.hold_threshold_ms as i64;
+                    c.modules.smart_remap.hold_threshold_ms = (cur + delta).clamp(100, 1500) as u64;
+                });
+            }
+            HitTarget::VolStep(delta) => {
+                self.update_cfg(None, |c| {
+                    let cur = c.modules.taskbar_scroll_volume.volume_step as i32;
+                    c.modules.taskbar_scroll_volume.volume_step = (cur + delta).clamp(1, 10) as u32;
+                });
+            }
             HitTarget::ScrollFreeSpinToggle => {
                 self.update_cfg(None, |c| {
                     c.modules.smooth_scroll.free_spin_simulation =
@@ -1744,24 +1923,31 @@ impl AppUiState {
             HitTarget::PingBtn(idx) => self.start_ping(idx),
             HitTarget::DeviceHoldSlider => self.begin_slider_drag(ActiveSlider::DeviceHold, x),
             HitTarget::SaveDevicesBtn => {
-                let pairs: Vec<(String, String)> = (0..DEVICE_SLOTS)
+                let triples: Vec<(String, String, u16)> = (0..DEVICE_SLOTS)
                     .map(|i| {
-                        (
-                            Self::read_edit_text(self.edit_dev_names[i]).trim().to_string(),
-                            Self::read_edit_text(self.edit_dev_ips[i]).trim().to_string(),
-                        )
+                        let name = Self::read_edit_text(self.edit_dev_names[i]).trim().to_string();
+                        let ip = Self::read_edit_text(self.edit_dev_ips[i]).trim().to_string();
+                        let port = Self::read_edit_text(self.edit_dev_ports[i])
+                            .trim()
+                            .parse::<u16>()
+                            .ok()
+                            .filter(|&p| p > 0)
+                            .unwrap_or(KVM_DEFAULT_PORT);
+                        (name, ip, port)
                     })
                     .collect();
                 let hold_ms = self.device_hold_ms;
                 self.update_cfg(Some(TabId::Devices), |c| {
-                    for (i, (name, ip)) in pairs.into_iter().enumerate() {
+                    for (i, (name, ip, port)) in triples.into_iter().enumerate() {
                         if let Some(dev) = c.modules.device_switcher.devices.get_mut(i) {
                             dev.name = name;
                             dev.ip = ip;
+                            dev.port = port;
                         }
                     }
                     c.modules.device_switcher.hold_threshold_ms = hold_ms;
                 });
+                self.devices_dirty = false;
             }
             HitTarget::SaveGamesBtn => {
                 let lines: Vec<String> = Self::read_edit_text(self.edit_blacklist)
@@ -1770,6 +1956,7 @@ impl AppUiState {
                     .filter(|l| !l.is_empty())
                     .collect();
                 self.update_cfg(Some(TabId::Games), |c| c.general.game_blacklist = lines);
+                self.games_dirty = false;
             }
         }
     }
@@ -1811,6 +1998,7 @@ struct DropdownPopupState {
     scroll_idx: usize,
     max_visible: usize,
     item_h: i32,
+    wheel_accum: i32,
     hover_idx: Option<usize>,
     font: HFONT,
 }
@@ -1845,7 +2033,18 @@ fn show_dark_dropdown(
     };
     unsafe {
         ClientToScreen(owner, &mut pt);
-        let sh = GetSystemMetrics(SM_CYSCREEN);
+        let hmon = MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST);
+        let sh = if !hmon.is_null() {
+            let mut mi: MONITORINFO = std::mem::zeroed();
+            mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(hmon, &mut mi) != 0 {
+                mi.rcWork.bottom
+            } else {
+                GetSystemMetrics(SM_CYSCREEN)
+            }
+        } else {
+            GetSystemMetrics(SM_CYSCREEN)
+        };
         if pt.y + pop_h > sh - 16 {
             let mut top_pt = POINT {
                 x: anchor_client_rc.left,
@@ -1855,16 +2054,15 @@ fn show_dark_dropdown(
             pt.y = top_pt.y.max(8);
         }
 
-        DROPDOWN_STATE.with(|c| {
-            if let Some(old) = c.borrow_mut().take() {
-                if !old.hwnd.is_null() {
-                    DestroyWindow(old.hwnd);
-                }
-                if !old.font.is_null() {
-                    DeleteObject(old.font);
-                }
+        let prev = DROPDOWN_STATE.with(|c| c.borrow_mut().take());
+        if let Some(old) = prev {
+            if !old.hwnd.is_null() {
+                DestroyWindow(old.hwnd);
             }
-        });
+            if !old.font.is_null() {
+                DeleteObject(old.font);
+            }
+        }
 
         register_wnd_class("OmniMouseDarkDropdownCls", dropdown_wnd_proc, IDC_HAND);
         let hinst = GetModuleHandleW(std::ptr::null());
@@ -1901,6 +2099,7 @@ fn show_dark_dropdown(
                 scroll_idx: init_scroll,
                 max_visible,
                 item_h,
+                wheel_accum: 0,
                 hover_idx: None,
                 font,
             });
@@ -1926,15 +2125,20 @@ unsafe extern "system" fn dropdown_wnd_proc(
             0
         }
         WM_MOUSEWHEEL => {
-            let delta = ((wparam >> 16) as u16) as i16;
+            let delta = ((wparam >> 16) as u16) as i16 as i32;
             with_dropdown(|st| {
-                let max_scroll = st.items.len().saturating_sub(st.max_visible);
-                st.scroll_idx = if delta > 0 {
-                    st.scroll_idx.saturating_sub(2)
-                } else {
-                    (st.scroll_idx + 2).min(max_scroll)
-                };
-                InvalidateRect(hwnd, std::ptr::null(), 0);
+                st.wheel_accum += delta;
+                let step_rows = st.wheel_accum / 60;
+                if step_rows != 0 {
+                    st.wheel_accum %= 60;
+                    let max_scroll = st.items.len().saturating_sub(st.max_visible);
+                    if step_rows > 0 {
+                        st.scroll_idx = st.scroll_idx.saturating_sub(step_rows as usize);
+                    } else {
+                        st.scroll_idx = (st.scroll_idx + (-step_rows) as usize).min(max_scroll);
+                    }
+                    InvalidateRect(hwnd, std::ptr::null(), 0);
+                }
             });
             0
         }
@@ -2249,17 +2453,22 @@ unsafe extern "system" fn dialog_wnd_proc(
                     with_app(|app| match kind {
                         DialogKind::NewProfile => {
                             let proc = if v2.is_empty() { "*".to_string() } else { v2 };
-                            let new_p = Profile {
-                                name: v1.clone(),
-                                process: proc,
-                                description: format!("Custom profile for {}", v1),
-                                buttons: default_passthrough_buttons(),
-                            };
                             let new_idx = app
                                 .cfg
                                 .write()
                                 .map(|mut cfg| {
-                                    cfg.profiles.push(new_p);
+                                    let mut unique_name = v1.clone();
+                                    let mut n = 2usize;
+                                    while cfg.profiles.iter().any(|p| p.name.eq_ignore_ascii_case(&unique_name)) {
+                                        unique_name = format!("{} ({})", v1, n);
+                                        n += 1;
+                                    }
+                                    cfg.profiles.push(Profile {
+                                        name: unique_name.clone(),
+                                        process: proc,
+                                        description: format!("Custom profile for {}", unique_name),
+                                        buttons: default_passthrough_buttons(),
+                                    });
                                     cfg.profiles.len() - 1
                                 })
                                 .unwrap_or(0);
@@ -2409,6 +2618,7 @@ pub fn run_gui(cfg: Arc<RwLock<AppConfig>>, hook: Arc<MouseHookEngine>, osd: OSD
         // Create hidden native dark EDIT controls for Devices & Games tabs
         let mut edit_dev_names = [std::ptr::null_mut(); DEVICE_SLOTS];
         let mut edit_dev_ips = [std::ptr::null_mut(); DEVICE_SLOTS];
+        let mut edit_dev_ports = [std::ptr::null_mut(); DEVICE_SLOTS];
         for i in 0..DEVICE_SLOTS {
             edit_dev_names[i] = create_edit_ctrl(
                 hwnd,
@@ -2426,6 +2636,14 @@ pub fn run_gui(cfg: Arc<RwLock<AppConfig>>, hook: Arc<MouseHookEngine>, osd: OSD
                 ID_EDIT_DEV_IP_BASE + i as isize,
                 fonts.label,
             );
+            edit_dev_ports[i] = create_edit_ctrl(
+                hwnd,
+                hinst,
+                (ES_AUTOHSCROLL as u32) | (ES_NUMBER as u32),
+                rc(0, 0, 60, 22),
+                ID_EDIT_DEV_PORT_BASE + i as isize,
+                fonts.label,
+            );
         }
 
         let edit_blacklist = create_edit_ctrl(
@@ -2438,7 +2656,7 @@ pub fn run_gui(cfg: Arc<RwLock<AppConfig>>, hook: Arc<MouseHookEngine>, osd: OSD
         );
 
         let tray = TrayIcon::add(hwnd);
-        let (big_icon, _) = load_app_hicon(true);
+        let (big_icon, big_icon_owned) = load_app_hicon(true);
         let sm_icon = tray.hicon();
         if !sm_icon.is_null() {
             SendMessageW(hwnd, WM_SETICON, 0, sm_icon as isize);
@@ -2486,19 +2704,25 @@ pub fn run_gui(cfg: Arc<RwLock<AppConfig>>, hook: Arc<MouseHookEngine>, osd: OSD
             hook,
             osd: osd.clone(),
             tray: Some(tray),
+            big_icon,
+            big_icon_owned,
             active_tab: TabId::Remap,
             selected_profile_idx: 0,
             button_selections: Vec::new(),
             auto_follow_app: auto_follow,
             live_proc_name: cur_proc,
             scroll_inertia,
+            wheel_accum: 0,
             local_hostname: hostname,
             local_primary_ip: primary_ip,
             device_hold_ms,
             ping_states: [PingState::Idle; DEVICE_SLOTS],
             is_scanning: false,
+            devices_dirty: false,
+            games_dirty: false,
             edit_dev_names,
             edit_dev_ips,
+            edit_dev_ports,
             edit_blacklist,
             scroll_y: 0,
             content_height: 700,
@@ -2537,6 +2761,27 @@ pub fn run_gui(cfg: Arc<RwLock<AppConfig>>, hook: Arc<MouseHookEngine>, osd: OSD
 
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+            let active_dlg = DIALOG_STATE.with(|c| {
+                c.try_borrow().ok().and_then(|g| g.as_ref().map(|d| d.hwnd))
+            });
+            if let Some(dhwnd) = active_dlg {
+                if msg.message == WM_KEYDOWN && (msg.hwnd == dhwnd || (GetKeyState(VK_RETURN_KEY as i32) & 0x8000u16 as i16) != 0 || msg.wParam == VK_ESCAPE_KEY || msg.wParam == VK_RETURN_KEY) {
+                    if msg.wParam == VK_ESCAPE_KEY {
+                        PostMessageW(dhwnd, WM_CLOSE, 0, 0);
+                        continue;
+                    }
+                    if msg.wParam == VK_RETURN_KEY {
+                        let ok_pt = DIALOG_STATE.with(|c| {
+                            c.try_borrow().ok().and_then(|g| g.as_ref().map(|d| ((d.ok_rc.right + d.ok_rc.left) / 2, (d.ok_rc.bottom + d.ok_rc.top) / 2)))
+                        });
+                        if let Some((ox, oy)) = ok_pt {
+                            let lp = ((oy as isize) << 16) | ((ox as isize) & 0xFFFF);
+                            PostMessageW(dhwnd, WM_LBUTTONDOWN, 0, lp);
+                            continue;
+                        }
+                    }
+                }
+            }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -2561,6 +2806,28 @@ unsafe extern "system" fn main_wnd_proc(
             0
         }
         WM_SIZE => {
+            InvalidateRect(hwnd, std::ptr::null(), 0);
+            0
+        }
+        WM_DPICHANGED => {
+            let new_dpi = (wparam & 0xFFFF) as f32;
+            let new_scale = (new_dpi / 96.0).max(1.0);
+            with_app(|app| {
+                app.scale = new_scale;
+                app.fonts = FontPack::new(new_scale);
+            });
+            if lparam != 0 {
+                let suggested = &*(lparam as *const RECT);
+                SetWindowPos(
+                    hwnd,
+                    std::ptr::null_mut(),
+                    suggested.left,
+                    suggested.top,
+                    suggested.right - suggested.left,
+                    suggested.bottom - suggested.top,
+                    0x0014,
+                );
+            }
             InvalidateRect(hwnd, std::ptr::null(), 0);
             0
         }
@@ -2648,11 +2915,15 @@ unsafe extern "system" fn main_wnd_proc(
             with_app(|app| {
                 let max_scroll = (app.content_height - app.viewport_height).max(0);
                 if max_scroll > 0 {
-                    let step = (-delta / 120) * app.s(44);
-                    let new_y = (app.scroll_y + step).clamp(0, max_scroll);
-                    if new_y != app.scroll_y {
-                        app.scroll_y = new_y;
-                        InvalidateRect(hwnd, std::ptr::null(), 0);
+                    app.wheel_accum += -delta;
+                    let step = (app.wheel_accum * app.s(44)) / 120;
+                    if step != 0 {
+                        app.wheel_accum = (app.wheel_accum * app.s(44) - step * 120) / app.s(44).max(1);
+                        let new_y = (app.scroll_y + step).clamp(0, max_scroll);
+                        if new_y != app.scroll_y {
+                            app.scroll_y = new_y;
+                            InvalidateRect(hwnd, std::ptr::null(), 0);
+                        }
                     }
                 }
             });
@@ -2716,6 +2987,7 @@ unsafe extern "system" fn main_wnd_proc(
                         let wip = to_wide(&peer.ip);
                         SetWindowTextW(app.edit_dev_names[slot], wn.as_ptr());
                         SetWindowTextW(app.edit_dev_ips[slot], wip.as_ptr());
+                        app.devices_dirty = true;
                         app.start_ping(slot);
                     }
                 }
@@ -2758,7 +3030,23 @@ unsafe extern "system" fn main_wnd_proc(
             0
         }
         WM_COMMAND => {
-            let id = wparam & 0xFFFF;
+            let id = (wparam & 0xFFFF) as isize;
+            let code = ((wparam >> 16) & 0xFFFF) as u32;
+            if code == 0x0300 {
+                // EN_CHANGE on child edit controls
+                with_app(|app| {
+                    if id == ID_EDIT_BLACKLIST {
+                        app.games_dirty = true;
+                    } else if (ID_EDIT_DEV_NAME_BASE..ID_EDIT_DEV_NAME_BASE + 3).contains(&id)
+                        || (ID_EDIT_DEV_IP_BASE..ID_EDIT_DEV_IP_BASE + 3).contains(&id)
+                        || (ID_EDIT_DEV_PORT_BASE..ID_EDIT_DEV_PORT_BASE + 3).contains(&id)
+                    {
+                        app.devices_dirty = true;
+                    }
+                });
+                return 0;
+            }
+            let id = id as usize;
             if id == ID_TRAY_SHOW {
                 ShowWindow(hwnd, SW_RESTORE);
                 SetForegroundWindow(hwnd);
@@ -2796,6 +3084,9 @@ unsafe extern "system" fn main_wnd_proc(
                     app.hook.stop();
                     if let Some(ref mut t) = app.tray {
                         t.remove();
+                    }
+                    if app.big_icon_owned && !app.big_icon.is_null() {
+                        DestroyIcon(app.big_icon);
                     }
                     DeleteObject(app.brush_input);
                 }

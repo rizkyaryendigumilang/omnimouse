@@ -4,6 +4,7 @@ use crate::config::load_config;
 use crate::network_kvm::{KVMManager, KVM_DEFAULT_PORT};
 use crate::platform::unix_gui;
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
 #[repr(C)]
@@ -11,6 +12,20 @@ use std::sync::{Arc, RwLock};
 struct CGPoint {
     x: f64,
     y: f64,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct CGSize {
+    width: f64,
+    height: f64,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct CGRect {
+    origin: CGPoint,
+    size: CGSize,
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -33,6 +48,8 @@ extern "C" {
     fn CGWarpMouseCursorPosition(new_cursor_position: CGPoint) -> i32;
     fn CGEventCreate(source: *const c_void) -> *mut c_void;
     fn CGEventGetLocation(event: *const c_void) -> CGPoint;
+    fn CGMainDisplayID() -> u32;
+    fn CGDisplayBounds(display: u32) -> CGRect;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -46,12 +63,19 @@ const K_CG_EVENT_LEFT_MOUSE_UP: u32 = 2;
 const K_CG_EVENT_RIGHT_MOUSE_DOWN: u32 = 3;
 const K_CG_EVENT_RIGHT_MOUSE_UP: u32 = 4;
 const K_CG_EVENT_MOUSE_MOVED: u32 = 5;
+const K_CG_EVENT_LEFT_MOUSE_DRAGGED: u32 = 6;
+const K_CG_EVENT_RIGHT_MOUSE_DRAGGED: u32 = 7;
 const K_CG_EVENT_OTHER_MOUSE_DOWN: u32 = 25;
 const K_CG_EVENT_OTHER_MOUSE_UP: u32 = 26;
+const K_CG_EVENT_OTHER_MOUSE_DRAGGED: u32 = 27;
 const K_CG_MOUSE_BUTTON_LEFT: u32 = 0;
 const K_CG_MOUSE_BUTTON_RIGHT: u32 = 1;
 const K_CG_MOUSE_BUTTON_CENTER: u32 = 2;
 const K_CG_SCROLL_EVENT_UNIT_PIXEL: u32 = 0;
+
+static LEFT_DOWN: AtomicBool = AtomicBool::new(false);
+static RIGHT_DOWN: AtomicBool = AtomicBool::new(false);
+static MIDDLE_DOWN: AtomicBool = AtomicBool::new(false);
 
 unsafe fn current_cursor_pos() -> CGPoint {
     let ev = CGEventCreate(std::ptr::null());
@@ -79,42 +103,112 @@ pub fn inject_remote_input(parts: &[&str]) {
     }
     unsafe {
         match parts[0] {
-            "MOVE" if parts.len() >= 3 => {
-                if let (Ok(x), Ok(y)) = (parts[1].parse::<f64>(), parts[2].parse::<f64>()) {
+            "NMOVE" if parts.len() >= 3 => {
+                if let (Ok(nx), Ok(ny)) = (parts[1].parse::<i32>(), parts[2].parse::<i32>()) {
+                    let b = CGDisplayBounds(CGMainDisplayID());
+                    let x = b.origin.x + ((nx.clamp(0, 10000) as f64) / 10000.0) * (b.size.width - 1.0).max(1.0);
+                    let y = b.origin.y + ((ny.clamp(0, 10000) as f64) / 10000.0) * (b.size.height - 1.0).max(1.0);
                     let pt = CGPoint { x, y };
+                    let (ev_type, btn) = if LEFT_DOWN.load(Ordering::Relaxed) {
+                        (K_CG_EVENT_LEFT_MOUSE_DRAGGED, K_CG_MOUSE_BUTTON_LEFT)
+                    } else if RIGHT_DOWN.load(Ordering::Relaxed) {
+                        (K_CG_EVENT_RIGHT_MOUSE_DRAGGED, K_CG_MOUSE_BUTTON_RIGHT)
+                    } else if MIDDLE_DOWN.load(Ordering::Relaxed) {
+                        (K_CG_EVENT_OTHER_MOUSE_DRAGGED, K_CG_MOUSE_BUTTON_CENTER)
+                    } else {
+                        (K_CG_EVENT_MOUSE_MOVED, K_CG_MOUSE_BUTTON_LEFT)
+                    };
                     CGWarpMouseCursorPosition(pt);
-                    let ev = CGEventCreateMouseEvent(
-                        std::ptr::null(),
-                        K_CG_EVENT_MOUSE_MOVED,
-                        pt,
-                        K_CG_MOUSE_BUTTON_LEFT,
-                    );
+                    let ev = CGEventCreateMouseEvent(std::ptr::null(), ev_type, pt, btn);
                     if !ev.is_null() {
                         CGEventPost(K_CG_HID_EVENT_TAP, ev);
                         CFRelease(ev);
                     }
                 }
             }
-            "LDOWN" => post_mouse_button(K_CG_EVENT_LEFT_MOUSE_DOWN, K_CG_MOUSE_BUTTON_LEFT),
-            "LUP" => post_mouse_button(K_CG_EVENT_LEFT_MOUSE_UP, K_CG_MOUSE_BUTTON_LEFT),
-            "RDOWN" => post_mouse_button(K_CG_EVENT_RIGHT_MOUSE_DOWN, K_CG_MOUSE_BUTTON_RIGHT),
-            "RUP" => post_mouse_button(K_CG_EVENT_RIGHT_MOUSE_UP, K_CG_MOUSE_BUTTON_RIGHT),
-            "MDOWN" => post_mouse_button(K_CG_EVENT_OTHER_MOUSE_DOWN, K_CG_MOUSE_BUTTON_CENTER),
-            "MUP" => post_mouse_button(K_CG_EVENT_OTHER_MOUSE_UP, K_CG_MOUSE_BUTTON_CENTER),
+            "MOVE" if parts.len() >= 3 => {
+                if let (Ok(x), Ok(y)) = (parts[1].parse::<f64>(), parts[2].parse::<f64>()) {
+                    if x.is_finite() && y.is_finite() {
+                        let pt = CGPoint { x, y };
+                        let (ev_type, btn) = if LEFT_DOWN.load(Ordering::Relaxed) {
+                            (K_CG_EVENT_LEFT_MOUSE_DRAGGED, K_CG_MOUSE_BUTTON_LEFT)
+                        } else if RIGHT_DOWN.load(Ordering::Relaxed) {
+                            (K_CG_EVENT_RIGHT_MOUSE_DRAGGED, K_CG_MOUSE_BUTTON_RIGHT)
+                        } else if MIDDLE_DOWN.load(Ordering::Relaxed) {
+                            (K_CG_EVENT_OTHER_MOUSE_DRAGGED, K_CG_MOUSE_BUTTON_CENTER)
+                        } else {
+                            (K_CG_EVENT_MOUSE_MOVED, K_CG_MOUSE_BUTTON_LEFT)
+                        };
+                        CGWarpMouseCursorPosition(pt);
+                        let ev = CGEventCreateMouseEvent(std::ptr::null(), ev_type, pt, btn);
+                        if !ev.is_null() {
+                            CGEventPost(K_CG_HID_EVENT_TAP, ev);
+                            CFRelease(ev);
+                        }
+                    }
+                }
+            }
+            "LDOWN" => {
+                LEFT_DOWN.store(true, Ordering::Relaxed);
+                post_mouse_button(K_CG_EVENT_LEFT_MOUSE_DOWN, K_CG_MOUSE_BUTTON_LEFT);
+            }
+            "LUP" => {
+                LEFT_DOWN.store(false, Ordering::Relaxed);
+                post_mouse_button(K_CG_EVENT_LEFT_MOUSE_UP, K_CG_MOUSE_BUTTON_LEFT);
+            }
+            "RDOWN" => {
+                RIGHT_DOWN.store(true, Ordering::Relaxed);
+                post_mouse_button(K_CG_EVENT_RIGHT_MOUSE_DOWN, K_CG_MOUSE_BUTTON_RIGHT);
+            }
+            "RUP" => {
+                RIGHT_DOWN.store(false, Ordering::Relaxed);
+                post_mouse_button(K_CG_EVENT_RIGHT_MOUSE_UP, K_CG_MOUSE_BUTTON_RIGHT);
+            }
+            "MDOWN" => {
+                MIDDLE_DOWN.store(true, Ordering::Relaxed);
+                post_mouse_button(K_CG_EVENT_OTHER_MOUSE_DOWN, K_CG_MOUSE_BUTTON_CENTER);
+            }
+            "MUP" => {
+                MIDDLE_DOWN.store(false, Ordering::Relaxed);
+                post_mouse_button(K_CG_EVENT_OTHER_MOUSE_UP, K_CG_MOUSE_BUTTON_CENTER);
+            }
             "WHEEL" if parts.len() >= 2 => {
                 if let Ok(delta) = parts[1].parse::<i32>() {
-                    let px = (delta / 10).clamp(-60, 60);
-                    let ev = CGEventCreateScrollWheelEvent2(
-                        std::ptr::null(),
-                        K_CG_SCROLL_EVENT_UNIT_PIXEL,
-                        1,
-                        px,
-                        0,
-                        0,
-                    );
-                    if !ev.is_null() {
-                        CGEventPost(K_CG_HID_EVENT_TAP, ev);
-                        CFRelease(ev);
+                    if delta != 0 {
+                        let px = (delta / 4).clamp(-60, 60);
+                        let px = if px == 0 { delta.signum() } else { px };
+                        let ev = CGEventCreateScrollWheelEvent2(
+                            std::ptr::null(),
+                            K_CG_SCROLL_EVENT_UNIT_PIXEL,
+                            1,
+                            px,
+                            0,
+                            0,
+                        );
+                        if !ev.is_null() {
+                            CGEventPost(K_CG_HID_EVENT_TAP, ev);
+                            CFRelease(ev);
+                        }
+                    }
+                }
+            }
+            "HWHEEL" if parts.len() >= 2 => {
+                if let Ok(delta) = parts[1].parse::<i32>() {
+                    if delta != 0 {
+                        let px = (delta / 4).clamp(-60, 60);
+                        let px = if px == 0 { delta.signum() } else { px };
+                        let ev = CGEventCreateScrollWheelEvent2(
+                            std::ptr::null(),
+                            K_CG_SCROLL_EVENT_UNIT_PIXEL,
+                            2,
+                            0,
+                            -px,
+                            0,
+                        );
+                        if !ev.is_null() {
+                            CGEventPost(K_CG_HID_EVENT_TAP, ev);
+                            CFRelease(ev);
+                        }
                     }
                 }
             }
@@ -128,5 +222,6 @@ pub fn run() {
     let kvm = Arc::new(KVMManager::new(KVM_DEFAULT_PORT, None));
     kvm.start_server();
 
-    unix_gui::run_unix_gui(cfg, kvm);
+    unix_gui::run_unix_gui(cfg, Arc::clone(&kvm));
+    kvm.stop();
 }

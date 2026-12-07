@@ -99,7 +99,9 @@ if [[ -f "$SCRIPT_DIR/omnimouse.png" ]]; then
   cp "$SCRIPT_DIR/omnimouse.png" "$ICON_DIR/omnimouse.png"
 fi
 
-sed "s|Exec=/usr/bin/omnimouse|Exec=${INSTALL_BIN}|g" \
+ESCAPED_BIN="${INSTALL_BIN//\\/\\\\}"
+ESCAPED_BIN="${ESCAPED_BIN//\"/\\\"}"
+awk -v exec_line="Exec=\"$ESCAPED_BIN\"" '/^Exec=/ { print exec_line; next } { print }' \
   "$SCRIPT_DIR/omnimouse.desktop" > "$DESKTOP_DIR/omnimouse.desktop"
 
 echo "OmniMouse Studio installed successfully!"
@@ -112,9 +114,11 @@ chmod +x "$TAR_STAGE/install.sh"
 cat > "$TAR_STAGE/uninstall.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+AUTOSTART_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}/autostart"
 rm -f "${HOME}/.local/bin/omnimouse" \
       "${HOME}/.local/share/applications/omnimouse.desktop" \
-      "${HOME}/.local/share/icons/hicolor/512x512/apps/omnimouse.png"
+      "${HOME}/.local/share/icons/hicolor/512x512/apps/omnimouse.png" \
+      "${AUTOSTART_DIR}/omnimouse.desktop"
 echo "OmniMouse Studio has been uninstalled."
 EOF
 chmod +x "$TAR_STAGE/uninstall.sh"

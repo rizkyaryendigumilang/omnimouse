@@ -12,6 +12,8 @@ if errorlevel 1 (
     exit /b 1
 )
 
+taskkill /F /IM OmniMouse.exe >nul 2>nul
+
 cargo build --release
 if errorlevel 1 (
     echo Build failed. Check compiler output above.
@@ -19,9 +21,16 @@ if errorlevel 1 (
 )
 
 if exist "target\release\OmniMouse.exe" (
-    taskkill /F /IM OmniMouse.exe >nul 2>nul
     copy /Y "target\release\OmniMouse.exe" "OmniMouse.exe" >nul
+    if errorlevel 1 (
+        echo Failed to copy OmniMouse.exe to workspace root.
+        exit /b 1
+    )
     powershell -NoProfile -ExecutionPolicy Bypass -File "installers\windows\build_installer.ps1"
+    if errorlevel 1 (
+        echo Windows Installer packaging failed. Check Inno Setup 6 output above.
+        exit /b 1
+    )
     echo.
     echo =======================================================
     echo BUILD SUCCESS! (100%% Native Rust + Windows Installer^)

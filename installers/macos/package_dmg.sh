@@ -12,7 +12,11 @@ X64_BIN="${3:-}"
 OUT_DIR="dist-release"
 STAGE_DIR="build-macos-stage"
 APP_NAME="OmniMouse Studio.app"
-DMG_NAME="omnimouse-${VERSION_TAG}-macos-universal.dmg"
+if [[ -n "$X64_BIN" && -f "$X64_BIN" ]]; then
+  DMG_NAME="omnimouse-${VERSION_TAG}-macos-universal.dmg"
+else
+  DMG_NAME="omnimouse-${VERSION_TAG}-macos-arm64.dmg"
+fi
 
 rm -rf "$STAGE_DIR"
 mkdir -p "$OUT_DIR" "$STAGE_DIR/$APP_NAME/Contents/MacOS" "$STAGE_DIR/$APP_NAME/Contents/Resources"
@@ -84,7 +88,9 @@ cat > "$STAGE_DIR/$APP_NAME/Contents/Info.plist" <<EOF
 EOF
 
 # Ad-hoc sign so macOS Gatekeeper accepts local launch cleanly
-codesign --force --deep --sign - "$STAGE_DIR/$APP_NAME" || true
+if ! codesign --force --deep --sign - "$STAGE_DIR/$APP_NAME"; then
+  echo "Warning: ad-hoc codesign failed; continuing with unsigned app bundle." >&2
+fi
 
 # Add /Applications symlink inside DMG for drag-and-drop installation
 ln -s /Applications "$STAGE_DIR/Applications"

@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "2.0.0",
   "general": {
     "start_with_windows": true,
     "minimize_to_tray_on_close": true,
@@ -12,7 +12,6 @@
       "valorant.exe",
       "cs2.exe",
       "robloxplayerbeta.exe",
-      "msiappplayer.exe",
       "gta5.exe"
     ]
   },
@@ -25,7 +24,7 @@
       "enabled": true,
       "inertia_factor": 0.88,
       "free_spin_simulation": true,
-      "reverse_direction": true
+      "reverse_direction": false
     },
     "device_switcher": {
       "enabled": true,
@@ -35,22 +34,22 @@
       "devices": [
         {
           "id": 1,
-          "name": "KIKY PC",
+          "name": "Primary PC",
           "ip": "127.0.0.1",
           "port": 15100,
           "is_local": true
         },
         {
           "id": 2,
-          "name": "Laptop Kantor",
-          "ip": "192.168.1.102",
+          "name": "Secondary PC",
+          "ip": "192.168.1.100",
           "port": 15100,
           "is_local": false
         },
         {
           "id": 3,
           "name": "Device 3",
-          "ip": "192.168.1.103",
+          "ip": "192.168.1.101",
           "port": 15100,
           "is_local": false
         }
@@ -62,6 +61,7 @@
     },
     "anywhere_window_drag": {
       "enabled": true,
+      "resize_enabled": true,
       "trigger": "Alt+LeftClick"
     },
     "taskbar_scroll_volume": {
@@ -82,6 +82,9 @@
     "ai_action_ring": {
       "enabled": true,
       "trigger": "button5_double_click"
+    },
+    "shake_spotlight": {
+      "enabled": true
     }
   },
   "profiles": [
@@ -107,9 +110,9 @@
       "description": "Coding & Web Dev",
       "buttons": {
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Undo (CTRL+z)",
+        "Button 4 (Side Down)": "Undo (Ctrl+Z)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Button 5 (Side Up)": "Format Document (SHIFT+ALT+f)",
+        "Button 5 (Side Up)": "Format Document / Code (Shift+Alt+F)",
         "Left Button": "** No Change (Passthrough) **",
         "Middle Button": "Go to Definition (F12)",
         "Right Button": "** No Change (Passthrough) **",
@@ -123,9 +126,9 @@
       "description": "Web Browser & Research",
       "buttons": {
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Reopen Closed Tab (CTRL+SHIFT+t)",
+        "Button 4 (Side Down)": "Reopen Closed Tab (Ctrl+Shift+T)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Button 5 (Side Up)": "Close Tab (CTRL+w)",
+        "Button 5 (Side Up)": "Close Tab / Window (Ctrl+W)",
         "Left Button": "** No Change (Passthrough) **",
         "Middle Button": "** No Change (Passthrough) **",
         "Right Button": "** No Change (Passthrough) **",
@@ -139,9 +142,9 @@
       "description": "Web Browser",
       "buttons": {
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "New Tab (CTRL+t)",
+        "Button 4 (Side Down)": "New Tab (Ctrl+T)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Button 5 (Side Up)": "Close Tab (CTRL+w)",
+        "Button 5 (Side Up)": "Close Tab / Window (Ctrl+W)",
         "Left Button": "** No Change (Passthrough) **",
         "Middle Button": "** No Change (Passthrough) **",
         "Right Button": "** No Change (Passthrough) **",
@@ -171,9 +174,9 @@
       "description": "PowerShell Console",
       "buttons": {
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Paste (CTRL+v)",
+        "Button 4 (Side Down)": "Paste (Ctrl+V)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Button 5 (Side Up)": "Cancel (CTRL+c)",
+        "Button 5 (Side Up)": "Cancel (Ctrl+C)",
         "Left Button": "** No Change (Passthrough) **",
         "Middle Button": "Enter",
         "Right Button": "** No Change (Passthrough) **",
@@ -187,9 +190,9 @@
       "description": "Windows Terminal",
       "buttons": {
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Paste (CTRL+v)",
+        "Button 4 (Side Down)": "Paste (Ctrl+V)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Button 5 (Side Up)": "Cancel (CTRL+c)",
+        "Button 5 (Side Up)": "Cancel (Ctrl+C)",
         "Left Button": "** No Change (Passthrough) **",
         "Middle Button": "Enter",
         "Right Button": "** No Change (Passthrough) **",
@@ -235,7 +238,7 @@
       "description": "Spreadsheet & Data",
       "buttons": {
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Undo (CTRL+z)",
+        "Button 4 (Side Down)": "Undo (Ctrl+Z)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
         "Button 5 (Side Up)": "Repeat Action (F4)",
         "Left Button": "** No Change (Passthrough) **",
@@ -251,9 +254,9 @@
       "description": "Document Drafting",
       "buttons": {
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Copy (CTRL+c)",
+        "Button 4 (Side Down)": "Copy (Ctrl+C)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Button 5 (Side Up)": "Paste (CTRL+v)",
+        "Button 5 (Side Up)": "Paste (Ctrl+V)",
         "Left Button": "** No Change (Passthrough) **",
         "Middle Button": "** No Change (Passthrough) **",
         "Right Button": "** No Change (Passthrough) **",

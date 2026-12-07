@@ -53,7 +53,7 @@ jobs:
         shell: bash
         run: |
           if [[ "${{ github.event_name }}" == "push" && "${{ github.ref_type }}" == "branch" ]]; then
-            if git tag --points-at HEAD | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            if git tag --points-at HEAD | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
               echo "should_run=false" >> "$GITHUB_OUTPUT"
               echo "Skipping branch push because HEAD already has a release tag."
               exit 0
@@ -267,7 +267,11 @@ jobs:
           VERSION_TAG: ${{ needs.prepare.outputs.version_tag }}
           CUSTOM_NOTES: ${{ inputs.release_notes }}
         run: |
-          PREV_TAG=$(git describe --tags --abbrev=0 "${VERSION_TAG}^" 2>/dev/null || git tag --sort=-v:refname | grep -v "^${VERSION_TAG}$" | head -n 1 || true)
+          if git rev-parse -q --verify "refs/tags/${VERSION_TAG}" >/dev/null 2>&1; then
+            PREV_TAG=$(git describe --tags --abbrev=0 "${VERSION_TAG}^" 2>/dev/null || git tag --sort=-v:refname | grep -Ev "^(${VERSION_TAG}|.*-.*)$" | head -n 1 || true)
+          else
+            PREV_TAG=$(git describe --tags --abbrev=0 HEAD 2>/dev/null || git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+          fi
           if [[ -n "$PREV_TAG" ]]; then
             RANGE="${PREV_TAG}..HEAD"
           else
@@ -276,7 +280,7 @@ jobs:
 
           FEATS=$(git log $RANGE --pretty=format:"- %s (%h)" --grep="^feat" -i || true)
           FIXES=$(git log $RANGE --pretty=format:"- %s (%h)" --grep="^fix" -i || true)
-          OTHERS=$(git log $RANGE --pretty=format:"- %s (%h)" --invert-grep --grep="^feat\|^fix" -i | head -n 15 || true)
+          OTHERS=$(git log $RANGE --pretty=format:"- %s (%h)" --invert-grep --grep="^feat\|^fix\|^chore(release):" -i | head -n 15 || true)
 
           WIN_SETUP="omnimouse-${VERSION_TAG}-windows-x64-setup.exe"
           WIN_PORTABLE="omnimouse-${VERSION_TAG}-windows-x64-portable.exe"
@@ -374,7 +378,7 @@ jobs:
           body_path: release-notes.md
           draft: false
           prerelease: ${{ inputs.prerelease || false }}
-          make_latest: true
+          make_latest: ${{ !inputs.prerelease }}
           files: release-assets/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

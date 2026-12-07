@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -17,11 +17,15 @@ use windows_sys::Win32::System::SystemInformation::{
 };
 #[cfg(windows)]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    mouse_event, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN,
-    MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL,
+    mouse_event, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+    MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
+    MOUSEEVENTF_WHEEL,
 };
 #[cfg(windows)]
-use windows_sys::Win32::UI::WindowsAndMessaging::SetCursorPos;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetSystemMetrics, SetCursorPos, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN,
+};
 
 pub const KVM_DEFAULT_PORT: u16 = 15100;
 pub const DISCOVERY_PORT: u16 = 15101;
@@ -100,8 +104,11 @@ pub fn get_local_ips() -> Vec<String> {
 
 pub fn discover_peers(timeout: Duration) -> Vec<DiscoveredPeer> {
     let mut peers: Vec<DiscoveredPeer> = Vec::new();
-    let mut my_ips: HashSet<String> = get_local_ips().into_iter().collect();
-    my_ips.insert("127.0.0.1".into());
+    let own_host = get_hostname();
+    let non_loopback_ips: HashSet<String> = get_local_ips()
+        .into_iter()
+        .filter(|ip| !ip.starts_with("127."))
+        .collect();
 
     let sock = match UdpSocket::bind("0.0.0.0:0") {
         Ok(s) => s,
@@ -112,12 +119,10 @@ pub fn discover_peers(timeout: Duration) -> Vec<DiscoveredPeer> {
 
     let msg = b"OMNIMOUSE_DISCOVER";
     let mut targets: Vec<String> = vec!["255.255.255.255".into()];
-    for ip in &my_ips {
-        if !ip.starts_with("127.") {
-            let parts: Vec<&str> = ip.split('.').collect();
-            if parts.len() == 4 {
-                targets.push(format!("{}.{}.{}.255", parts[0], parts[1], parts[2]));
-            }
+    for ip in &non_loopback_ips {
+        let parts: Vec<&str> = ip.split('.').collect();
+        if parts.len() == 4 {
+            targets.push(format!("{}.{}.{}.255", parts[0], parts[1], parts[2]));
         }
     }
 
@@ -132,16 +137,19 @@ pub fn discover_peers(timeout: Duration) -> Vec<DiscoveredPeer> {
             Ok((n, addr)) => {
                 let text = String::from_utf8_lossy(&buf[..n]).trim().to_string();
                 if let Some(rest) = text.strip_prefix("OMNIMOUSE_ANNOUNCE:") {
-                    let mut split = rest.splitn(2, ':');
-                    if let (Some(p_name), Some(p_ip)) = (split.next(), split.next()) {
+                    if let Some((p_name, p_ip)) = rest.rsplit_once(':') {
                         let sender_ip = addr.ip().to_string();
-                        if !my_ips.contains(p_ip) && !my_ips.contains(&sender_ip) {
-                            let actual_ip = if sender_ip != "127.0.0.1" {
+                        let is_self = non_loopback_ips.contains(&sender_ip)
+                            || (!p_ip.starts_with("127.") && non_loopback_ips.contains(p_ip))
+                            || ((sender_ip.starts_with("127.") || p_ip.starts_with("127."))
+                                && p_name == own_host);
+                        if !is_self {
+                            let actual_ip = if !sender_ip.starts_with("127.") {
                                 sender_ip
                             } else {
                                 p_ip.to_string()
                             };
-                            if !peers.iter().any(|p| p.ip == actual_ip) {
+                            if !actual_ip.starts_with("127.") && !peers.iter().any(|p| p.ip == actual_ip) {
                                 peers.push(DiscoveredPeer {
                                     name: p_name.to_string(),
                                     ip: actual_ip,
@@ -183,8 +191,9 @@ pub struct KVMManager {
     pub port: u16,
     on_toast: Option<ToastFn>,
     is_running: Arc<AtomicBool>,
+    is_listening: Arc<AtomicBool>,
     is_client_active: Arc<AtomicBool>,
-    active_client: Arc<Mutex<Option<TcpStream>>>,
+    active_tx: Arc<Mutex<Option<mpsc::SyncSender<String>>>>,
     connect_seq: Arc<AtomicU64>,
 }
 
@@ -194,10 +203,15 @@ impl KVMManager {
             port,
             on_toast,
             is_running: Arc::new(AtomicBool::new(false)),
+            is_listening: Arc::new(AtomicBool::new(false)),
             is_client_active: Arc::new(AtomicBool::new(false)),
-            active_client: Arc::new(Mutex::new(None)),
+            active_tx: Arc::new(Mutex::new(None)),
             connect_seq: Arc::new(AtomicU64::new(0)),
         }
+    }
+
+    pub fn is_listening(&self) -> bool {
+        self.is_listening.load(Ordering::Relaxed)
     }
 
     pub fn start_server(&self) {
@@ -206,11 +220,19 @@ impl KVMManager {
         }
 
         let running_tcp = Arc::clone(&self.is_running);
+        let listening_flag = Arc::clone(&self.is_listening);
         let port = self.port;
         thread::spawn(move || {
             let listener = match TcpListener::bind(("0.0.0.0", port)) {
-                Ok(l) => l,
-                Err(_) => return,
+                Ok(l) => {
+                    listening_flag.store(true, Ordering::SeqCst);
+                    l
+                }
+                Err(_) => {
+                    listening_flag.store(false, Ordering::SeqCst);
+                    running_tcp.store(false, Ordering::SeqCst);
+                    return;
+                }
             };
             let _ = listener.set_nonblocking(true);
 
@@ -228,6 +250,7 @@ impl KVMManager {
                     Err(_) => break,
                 }
             }
+            listening_flag.store(false, Ordering::SeqCst);
         });
 
         let running_udp = Arc::clone(&self.is_running);
@@ -267,6 +290,7 @@ impl KVMManager {
 
     pub fn stop(&self) {
         self.is_running.store(false, Ordering::SeqCst);
+        self.is_listening.store(false, Ordering::SeqCst);
         self.disconnect_remote();
     }
 
@@ -274,24 +298,24 @@ impl KVMManager {
         self.is_client_active.load(Ordering::Relaxed)
     }
 
-    pub fn connect_to_remote<F1, F2>(&self, ip: String, on_success: F1, on_fail: F2)
+    pub fn connect_to_remote<F1, F2>(&self, ip: String, port: u16, on_success: F1, on_fail: F2)
     where
         F1: FnOnce(&str) + Send + 'static,
         F2: FnOnce(&str, &str) + Send + 'static,
     {
-        let port = self.port;
-        let client_slot = Arc::clone(&self.active_client);
+        let target_port = if port == 0 { self.port } else { port };
+        let tx_slot = Arc::clone(&self.active_tx);
         let client_active = Arc::clone(&self.is_client_active);
         let seq_arc = Arc::clone(&self.connect_seq);
+        let toast_cb = self.on_toast.clone();
         let my_seq = seq_arc.fetch_add(1, Ordering::SeqCst) + 1;
         client_active.store(false, Ordering::SeqCst);
-        if let Ok(mut guard) = client_slot.lock() {
+        if let Ok(mut guard) = tx_slot.lock() {
             *guard = None;
         }
 
         thread::spawn(move || {
-
-            let resolved = (ip.as_str(), port)
+            let resolved = (ip.as_str(), target_port)
                 .to_socket_addrs()
                 .ok()
                 .and_then(|mut it| it.next());
@@ -309,17 +333,40 @@ impl KVMManager {
             }
 
             match stream_res {
-                Ok(stream) => {
+                Ok(mut stream) => {
                     let _ = stream.set_nodelay(true);
                     let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
-                    if let Ok(mut guard) = client_slot.lock() {
+                    let (tx, rx) = mpsc::sync_channel::<String>(128);
+                    if let Ok(mut guard) = tx_slot.lock() {
                         if seq_arc.load(Ordering::SeqCst) != my_seq {
                             return;
                         }
-                        *guard = Some(stream);
+                        *guard = Some(tx);
                     }
                     client_active.store(true, Ordering::SeqCst);
                     on_success(&ip);
+
+                    let w_active = Arc::clone(&client_active);
+                    let w_slot = Arc::clone(&tx_slot);
+                    let w_seq = Arc::clone(&seq_arc);
+                    while let Ok(pkt) = rx.recv() {
+                        if w_seq.load(Ordering::SeqCst) != my_seq {
+                            break;
+                        }
+                        let payload = format!("{}\n", pkt);
+                        if stream.write_all(payload.as_bytes()).is_err() {
+                            if w_seq.load(Ordering::SeqCst) == my_seq {
+                                w_active.store(false, Ordering::SeqCst);
+                                if let Ok(mut guard) = w_slot.lock() {
+                                    *guard = None;
+                                }
+                                if let Some(ref cb) = toast_cb {
+                                    cb("Remote Connection Lost", "Reverted to Local PC");
+                                }
+                            }
+                            break;
+                        }
+                    }
                 }
                 Err(e) => {
                     on_fail(&ip, &e.to_string());
@@ -331,7 +378,7 @@ impl KVMManager {
     pub fn disconnect_remote(&self) {
         self.connect_seq.fetch_add(1, Ordering::SeqCst);
         self.is_client_active.store(false, Ordering::SeqCst);
-        if let Ok(mut guard) = self.active_client.lock() {
+        if let Ok(mut guard) = self.active_tx.lock() {
             *guard = None;
         }
     }
@@ -340,44 +387,59 @@ impl KVMManager {
         if !self.is_client_active.load(Ordering::Relaxed) {
             return false;
         }
-        let mut failed = false;
-        if let Ok(mut guard) = self.active_client.lock() {
-            if let Some(ref mut stream) = *guard {
-                let payload = format!("{}\n", msg);
-                if stream.write_all(payload.as_bytes()).is_err() {
-                    failed = true;
-                }
-            } else {
-                return false;
-            }
-        }
-        if failed {
-            self.disconnect_remote();
-            if let Some(ref cb) = self.on_toast {
-                cb("Remote Connection Lost", "Reverted to Local PC");
-            }
+        let Ok(guard) = self.active_tx.lock() else {
             return false;
+        };
+        let Some(ref tx) = *guard else {
+            return false;
+        };
+        match tx.try_send(msg.to_string()) {
+            Ok(()) => true,
+            Err(mpsc::TrySendError::Full(_)) => true, // drop excess move frame cleanly without blocking hook
+            Err(mpsc::TrySendError::Disconnected(_)) => {
+                drop(guard);
+                self.disconnect_remote();
+                if let Some(ref cb) = self.on_toast {
+                    cb("Remote Connection Lost", "Reverted to Local PC");
+                }
+                false
+            }
         }
-        true
     }
 }
 
-fn handle_incoming_connection(stream: TcpStream, is_running: Arc<AtomicBool>) {
+fn handle_incoming_connection_with<F: FnMut(&str)>(
+    stream: TcpStream,
+    is_running: Arc<AtomicBool>,
+    mut on_cmd: F,
+) {
     let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
     while is_running.load(Ordering::Relaxed) {
-        line.clear();
-        match (&mut reader).take(256).read_line(&mut line) {
-            Ok(0) => break,
+        let cap_left = 256usize.saturating_sub(line.len());
+        if cap_left == 0 {
+            break;
+        }
+        match (&mut reader).take(cap_left as u64).read_line(&mut line) {
+            Ok(0) => {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() {
+                    on_cmd(trimmed);
+                }
+                break;
+            }
             Ok(_) => {
                 if !line.ends_with('\n') && line.len() >= 256 {
                     // Drop oversized malformed command without unbounded buffering
                     break;
                 }
-                let trimmed = line.trim();
-                if !trimmed.is_empty() {
-                    dispatch_remote_input(trimmed);
+                if line.ends_with('\n') {
+                    let trimmed = line.trim();
+                    if !trimmed.is_empty() {
+                        on_cmd(trimmed);
+                    }
+                    line.clear();
                 }
             }
             Err(ref e)
@@ -391,6 +453,10 @@ fn handle_incoming_connection(stream: TcpStream, is_running: Arc<AtomicBool>) {
     }
 }
 
+fn handle_incoming_connection(stream: TcpStream, is_running: Arc<AtomicBool>) {
+    handle_incoming_connection_with(stream, is_running, dispatch_remote_input);
+}
+
 #[cfg(windows)]
 pub fn dispatch_remote_input(cmd: &str) {
     let parts: Vec<&str> = cmd.split_whitespace().collect();
@@ -399,6 +465,17 @@ pub fn dispatch_remote_input(cmd: &str) {
     }
     unsafe {
         match parts[0] {
+            "NMOVE" if parts.len() >= 3 => {
+                if let (Ok(nx), Ok(ny)) = (parts[1].parse::<i32>(), parts[2].parse::<i32>()) {
+                    let vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+                    let vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+                    let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1);
+                    let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1);
+                    let px = vx + ((nx.clamp(0, 10000) as i64 * (vw as i64 - 1)) / 10000) as i32;
+                    let py = vy + ((ny.clamp(0, 10000) as i64 * (vh as i64 - 1)) / 10000) as i32;
+                    SetCursorPos(px, py);
+                }
+            }
             "MOVE" if parts.len() >= 3 => {
                 if let (Ok(x), Ok(y)) = (parts[1].parse::<i32>(), parts[2].parse::<i32>()) {
                     SetCursorPos(x, y);
@@ -413,6 +490,11 @@ pub fn dispatch_remote_input(cmd: &str) {
             "WHEEL" if parts.len() >= 2 => {
                 if let Ok(delta) = parts[1].parse::<i32>() {
                     mouse_event(MOUSEEVENTF_WHEEL, 0, 0, delta, 0);
+                }
+            }
+            "HWHEEL" if parts.len() >= 2 => {
+                if let Ok(delta) = parts[1].parse::<i32>() {
+                    mouse_event(MOUSEEVENTF_HWHEEL, 0, 0, delta, 0);
                 }
             }
             _ => {}
@@ -466,6 +548,7 @@ mod tests {
         let f_err = Arc::clone(&fired);
         kvm.connect_to_remote(
             "127.0.0.1".into(),
+            port,
             move |_| f_ok.store(true, Ordering::SeqCst),
             move |_, _| f_err.store(true, Ordering::SeqCst),
         );
@@ -492,5 +575,32 @@ mod tests {
         let _ = cli.read(&mut buf);
         running.store(false, Ordering::SeqCst);
         let _ = handle.join();
+    }
+
+    #[test]
+    fn test_kvm_preserves_partial_command_across_read_timeout() {
+        let srv = TcpListener::bind("127.0.0.1:0").unwrap();
+        let srv_port = srv.local_addr().unwrap().port();
+        let running = Arc::new(AtomicBool::new(true));
+        let r_srv = Arc::clone(&running);
+        let cmds = Arc::new(Mutex::new(Vec::<String>::new()));
+        let c_srv = Arc::clone(&cmds);
+        let handle = thread::spawn(move || {
+            let (stream, _) = srv.accept().unwrap();
+            handle_incoming_connection_with(stream, r_srv, |cmd| {
+                c_srv.lock().unwrap().push(cmd.to_string());
+            });
+        });
+
+        let mut cli = TcpStream::connect(("127.0.0.1", srv_port)).unwrap();
+        cli.write_all(b"MOVE 10").unwrap();
+        thread::sleep(Duration::from_millis(900));
+        cli.write_all(b"0 200\n").unwrap();
+        drop(cli);
+        thread::sleep(Duration::from_millis(120));
+        running.store(false, Ordering::SeqCst);
+        let _ = handle.join();
+
+        assert_eq!(*cmds.lock().unwrap(), vec!["MOVE 100 200".to_string()]);
     }
 }

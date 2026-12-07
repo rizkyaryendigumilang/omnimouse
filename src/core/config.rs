@@ -35,6 +35,8 @@ pub const ACTION_PRESETS: &[&str] = &[
     "Cut (Ctrl+X)",
     "Save (Ctrl+S)",
     "Select All (Ctrl+A)",
+    "Enter",
+    "Cancel (Ctrl+C)",
     "Close Tab / Window (Ctrl+W)",
     "Reopen Closed Tab (Ctrl+Shift+T)",
     "New Tab (Ctrl+T)",
@@ -115,6 +117,10 @@ pub const FEATURE_SPECS: &[(&str, &str)] = &[
         "Profile Switch Toast Notification",
         "Display sleek Apple-style HUD toast when application profiles auto-adjust",
     ),
+    (
+        "Shake-to-Find Cursor Spotlight",
+        "Shake mouse rapidly to highlight cursor location with a Spotlight ring",
+    ),
 ];
 
 pub fn button_type_badge(button_name: &str) -> &'static str {
@@ -139,7 +145,6 @@ fn default_blacklist() -> Vec<String> {
         "valorant.exe",
         "cs2.exe",
         "robloxplayerbeta.exe",
-        "msiappplayer.exe",
         "gta5.exe",
     ]
     .into_iter()
@@ -151,22 +156,22 @@ fn default_devices() -> Vec<KvmDevice> {
     vec![
         KvmDevice {
             id: 1,
-            name: "KIKY PC".into(),
+            name: "Primary PC".into(),
             ip: "127.0.0.1".into(),
             port: 15100,
             is_local: true,
         },
         KvmDevice {
             id: 2,
-            name: "Laptop Kantor".into(),
-            ip: "192.168.1.102".into(),
+            name: "Secondary PC".into(),
+            ip: "192.168.1.100".into(),
             port: 15100,
             is_local: false,
         },
         KvmDevice {
             id: 3,
             name: "Device 3".into(),
-            ip: "192.168.1.103".into(),
+            ip: "192.168.1.101".into(),
             port: 15100,
             is_local: false,
         },
@@ -226,13 +231,14 @@ cfg_struct!(DeviceSwitcherConfig {
     devices: Vec<KvmDevice> = default_devices(),
 });
 
-cfg_struct!(CanvasPanConfig { enabled: bool = false, trigger: String = "button4_drag".into() });
-cfg_struct!(AnywhereDragConfig { enabled: bool = true, trigger: String = "Alt+LeftClick".into() });
+cfg_struct!(CanvasPanConfig { enabled: bool = true, trigger: String = "button4_drag".into() });
+cfg_struct!(AnywhereDragConfig { enabled: bool = true, resize_enabled: bool = true, trigger: String = "Alt+LeftClick".into() });
 cfg_struct!(TaskbarVolumeConfig { enabled: bool = true, volume_step: u32 = 2 });
 cfg_struct!(PinOnTopConfig { enabled: bool = true });
-cfg_struct!(MicMuteConfig { enabled: bool = false, shortcut: String = "Shift+MiddleClick".into() });
-cfg_struct!(TeleportConfig { enabled: bool = false, shortcut: String = "Ctrl+MiddleClick".into() });
-cfg_struct!(AiRingConfig { enabled: bool = false, trigger: String = "button5_double_click".into() });
+cfg_struct!(MicMuteConfig { enabled: bool = true, shortcut: String = "Shift+MiddleClick".into() });
+cfg_struct!(TeleportConfig { enabled: bool = true, shortcut: String = "Ctrl+MiddleClick".into() });
+cfg_struct!(AiRingConfig { enabled: bool = true, trigger: String = "button5_double_click".into() });
+cfg_struct!(ShakeSpotlightConfig { enabled: bool = true });
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -247,6 +253,7 @@ pub struct ModulesConfig {
     pub universal_mic_mute: MicMuteConfig,
     pub multi_monitor_teleport: TeleportConfig,
     pub ai_action_ring: AiRingConfig,
+    pub shake_spotlight: ShakeSpotlightConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -294,8 +301,8 @@ const DEFAULT_PROFILE_SPECS: &[ProfileSpec] = &[
         "Coding & Web Dev",
         &[
             ("Middle Button", "Go to Definition (F12)"),
-            ("Button 4 (Side Down)", "Undo (CTRL+z)"),
-            ("Button 5 (Side Up)", "Format Document (SHIFT+ALT+f)"),
+            ("Button 4 (Side Down)", "Undo (Ctrl+Z)"),
+            ("Button 5 (Side Up)", "Format Document / Code (Shift+Alt+F)"),
         ],
     ),
     (
@@ -303,8 +310,8 @@ const DEFAULT_PROFILE_SPECS: &[ProfileSpec] = &[
         "chrome.exe",
         "Web Browser & Research",
         &[
-            ("Button 4 (Side Down)", "Reopen Closed Tab (CTRL+SHIFT+t)"),
-            ("Button 5 (Side Up)", "Close Tab (CTRL+w)"),
+            ("Button 4 (Side Down)", "Reopen Closed Tab (Ctrl+Shift+T)"),
+            ("Button 5 (Side Up)", "Close Tab / Window (Ctrl+W)"),
         ],
     ),
     (
@@ -312,8 +319,8 @@ const DEFAULT_PROFILE_SPECS: &[ProfileSpec] = &[
         "msedge.exe",
         "Web Browser",
         &[
-            ("Button 4 (Side Down)", "New Tab (CTRL+t)"),
-            ("Button 5 (Side Up)", "Close Tab (CTRL+w)"),
+            ("Button 4 (Side Down)", "New Tab (Ctrl+T)"),
+            ("Button 5 (Side Up)", "Close Tab / Window (Ctrl+W)"),
         ],
     ),
     (
@@ -331,8 +338,8 @@ const DEFAULT_PROFILE_SPECS: &[ProfileSpec] = &[
         "PowerShell Console",
         &[
             ("Middle Button", "Enter"),
-            ("Button 4 (Side Down)", "Paste (CTRL+v)"),
-            ("Button 5 (Side Up)", "Cancel (CTRL+c)"),
+            ("Button 4 (Side Down)", "Paste (Ctrl+V)"),
+            ("Button 5 (Side Up)", "Cancel (Ctrl+C)"),
         ],
     ),
     (
@@ -341,8 +348,8 @@ const DEFAULT_PROFILE_SPECS: &[ProfileSpec] = &[
         "Windows Terminal",
         &[
             ("Middle Button", "Enter"),
-            ("Button 4 (Side Down)", "Paste (CTRL+v)"),
-            ("Button 5 (Side Up)", "Cancel (CTRL+c)"),
+            ("Button 4 (Side Down)", "Paste (Ctrl+V)"),
+            ("Button 5 (Side Up)", "Cancel (Ctrl+C)"),
         ],
     ),
     (
@@ -368,7 +375,7 @@ const DEFAULT_PROFILE_SPECS: &[ProfileSpec] = &[
         "EXCEL.EXE",
         "Spreadsheet & Data",
         &[
-            ("Button 4 (Side Down)", "Undo (CTRL+z)"),
+            ("Button 4 (Side Down)", "Undo (Ctrl+Z)"),
             ("Button 5 (Side Up)", "Repeat Action (F4)"),
         ],
     ),
@@ -377,8 +384,8 @@ const DEFAULT_PROFILE_SPECS: &[ProfileSpec] = &[
         "WINWORD.EXE",
         "Document Drafting",
         &[
-            ("Button 4 (Side Down)", "Copy (CTRL+c)"),
-            ("Button 5 (Side Up)", "Paste (CTRL+v)"),
+            ("Button 4 (Side Down)", "Copy (Ctrl+C)"),
+            ("Button 5 (Side Up)", "Paste (Ctrl+V)"),
         ],
     ),
     (
@@ -397,7 +404,7 @@ const DEFAULT_PROFILE_SPECS: &[ProfileSpec] = &[
         "Digital Notes",
         &[
             ("Middle Button", "Screen Clip (WIN+SHIFT+s)"),
-            ("Button 4 (Side Down)", "Undo (CTRL+z)"),
+            ("Button 4 (Side Down)", "Undo (Ctrl+Z)"),
             ("Button 5 (Side Up)", "New Page (CTRL+n)"),
         ],
     ),
@@ -540,12 +547,13 @@ impl AppConfig {
             &mut self.modules.device_switcher.enabled,
             &mut self.modules.ai_action_ring.enabled,
             &mut self.general.notify_on_profile_switch,
+            &mut self.modules.shake_spotlight.enabled,
         ]
         .into_iter()
         .nth(idx)
     }
 
-    pub fn feature_flags(&self) -> [bool; 11] {
+    pub fn feature_flags(&self) -> [bool; 12] {
         [
             self.modules.smart_remap.enabled,
             self.modules.smooth_scroll.enabled,
@@ -558,6 +566,7 @@ impl AppConfig {
             self.modules.device_switcher.enabled,
             self.modules.ai_action_ring.enabled,
             self.general.notify_on_profile_switch,
+            self.modules.shake_spotlight.enabled,
         ]
     }
 }
@@ -574,13 +583,30 @@ pub fn get_config_path() -> PathBuf {
                 if let Some(parent1) = dir.parent() {
                     if let Some(parent2) = parent1.parent() {
                         let root_candidate = parent2.join("OmniMouse.json");
-                        if root_candidate.exists() {
+                        if parent2.join("Cargo.toml").is_file() && root_candidate.exists() {
                             return root_candidate;
                         }
                     }
                 }
-                return candidate;
+                let writable = candidate.exists()
+                    || fs::OpenOptions::new()
+                        .create(true)
+                        .write(true)
+                        .open(dir.join(".omnimouse_write_probe"))
+                        .map(|_| {
+                            let _ = fs::remove_file(dir.join(".omnimouse_write_probe"));
+                            true
+                        })
+                        .unwrap_or(false);
+                if writable {
+                    return candidate;
+                }
             }
+        }
+        if let Some(local_app_data) = env::var("LOCALAPPDATA").ok().filter(|s| !s.trim().is_empty()) {
+            let dir = PathBuf::from(local_app_data).join("OmniMouse");
+            let _ = fs::create_dir_all(&dir);
+            return dir.join("OmniMouse.json");
         }
         PathBuf::from("OmniMouse.json")
     }
@@ -588,9 +614,11 @@ pub fn get_config_path() -> PathBuf {
     #[cfg(not(windows))]
     {
         let base = env::var("XDG_CONFIG_HOME")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
             .map(PathBuf::from)
-            .or_else(|_| env::var("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .unwrap_or_else(|_| PathBuf::from("."));
+            .or_else(|| env::var("HOME").ok().filter(|s| !s.trim().is_empty()).map(|h| PathBuf::from(h).join(".config")))
+            .unwrap_or_else(|| PathBuf::from("."));
         let dir = base.join("omnimouse");
         let _ = fs::create_dir_all(&dir);
         dir.join("OmniMouse.json")
@@ -611,6 +639,13 @@ fn load_config_from_path(path: &PathBuf) -> Option<AppConfig> {
         .smooth_scroll
         .inertia_factor
         .clamp(SCROLL_INERTIA_MIN, SCROLL_INERTIA_MAX);
+    cfg.modules.smart_remap.hold_threshold_ms = cfg.modules.smart_remap.hold_threshold_ms.clamp(100, 1500);
+    cfg.modules.device_switcher.hold_threshold_ms = cfg
+        .modules
+        .device_switcher
+        .hold_threshold_ms
+        .clamp(DEVICE_HOLD_MIN_MS, DEVICE_HOLD_MAX_MS);
+    cfg.modules.taskbar_scroll_volume.volume_step = cfg.modules.taskbar_scroll_volume.volume_step.clamp(1, 10);
     if cfg.modules.device_switcher.active_device_index >= cfg.modules.device_switcher.devices.len()
     {
         cfg.modules.device_switcher.active_device_index = 0;
@@ -618,11 +653,26 @@ fn load_config_from_path(path: &PathBuf) -> Option<AppConfig> {
     Some(cfg)
 }
 
+pub fn load_config_from_path_or_recover(path: &PathBuf) -> AppConfig {
+    if path.exists() {
+        if let Some(cfg) = load_config_from_path(path) {
+            return cfg;
+        }
+        let bak = path.with_extension("json.bak");
+        let _ = fs::copy(path, &bak);
+    }
+    let cfg = AppConfig::default();
+    let _ = save_config_to_path(&cfg, path);
+    cfg
+}
+
 fn save_config_to_path(cfg: &AppConfig, path: &PathBuf) -> bool {
+    static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let Ok(json) = serde_json::to_string_pretty(cfg) else {
         return false;
     };
-    let tmp_path = path.with_extension("json.tmp");
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp_path = path.with_extension(format!("json.{}.{}.tmp", std::process::id(), seq));
     let wrote = if fs::write(&tmp_path, &json).is_ok() {
         fs::rename(&tmp_path, path).is_ok() || fs::write(path, &json).is_ok()
     } else {
@@ -633,15 +683,7 @@ fn save_config_to_path(cfg: &AppConfig, path: &PathBuf) -> bool {
 }
 
 pub fn load_config() -> AppConfig {
-    let path = get_config_path();
-    if path.exists() {
-        if let Some(cfg) = load_config_from_path(&path) {
-            return cfg;
-        }
-    }
-    let cfg = AppConfig::default();
-    save_config(&cfg);
-    cfg
+    load_config_from_path_or_recover(&get_config_path())
 }
 
 pub fn save_config(cfg: &AppConfig) -> bool {
@@ -701,6 +743,12 @@ pub fn sync_windows_startup(enabled: bool) {
         if enabled {
             let _ = fs::create_dir_all(&agents_dir);
             if let Ok(exe) = env::current_exe() {
+                let escaped = exe
+                    .display()
+                    .to_string()
+                    .replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;");
                 let plist = format!(
                     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
                      <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
@@ -709,7 +757,7 @@ pub fn sync_windows_startup(enabled: bool) {
                      <key>ProgramArguments</key><array><string>{}</string></array>\n\
                      <key>RunAtLoad</key><true/>\n\
                      </dict></plist>\n",
-                    exe.display()
+                    escaped
                 );
                 let _ = fs::write(plist_path, plist);
             }
@@ -721,15 +769,21 @@ pub fn sync_windows_startup(enabled: bool) {
 
 #[cfg(target_os = "linux")]
 pub fn sync_windows_startup(enabled: bool) {
-    if let Ok(home) = env::var("HOME") {
-        let autostart = PathBuf::from(&home).join(".config/autostart");
+    let config_root = env::var("XDG_CONFIG_HOME")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env::var("HOME").ok().filter(|s| !s.trim().is_empty()).map(|h| PathBuf::from(h).join(".config")));
+    if let Some(root) = config_root {
+        let autostart = root.join("autostart");
         let desktop = autostart.join("omnimouse.desktop");
         if enabled {
             let _ = fs::create_dir_all(&autostart);
             if let Ok(exe) = env::current_exe() {
+                let escaped = exe.display().to_string().replace('"', "\\\"").replace('%', "%%");
                 let content = format!(
                     "[Desktop Entry]\nType=Application\nName=OmniMouse Studio\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\n",
-                    exe.display()
+                    escaped
                 );
                 let _ = fs::write(desktop, content);
             }
@@ -769,10 +823,13 @@ pub fn get_process_ram_mb() -> f64 {
 
 #[cfg(target_os = "linux")]
 pub fn get_process_ram_mb() -> f64 {
-    if let Ok(statm) = fs::read_to_string("/proc/self/statm") {
-        if let Some(rss_pages) = statm.split_whitespace().nth(1).and_then(|s| s.parse::<u64>().ok()) {
-            let mb = (rss_pages * 4096) as f64 / (1024.0 * 1024.0);
-            return (mb * 10.0).round() / 10.0;
+    if let Ok(status) = fs::read_to_string("/proc/self/status") {
+        for line in status.lines() {
+            if let Some(rest) = line.strip_prefix("VmRSS:") {
+                if let Some(kb) = rest.split_whitespace().next().and_then(|s| s.parse::<f64>().ok()) {
+                    return ((kb / 1024.0) * 10.0).round() / 10.0;
+                }
+            }
         }
     }
     2.4
@@ -780,6 +837,12 @@ pub fn get_process_ram_mb() -> f64 {
 
 #[cfg(target_os = "macos")]
 pub fn get_process_ram_mb() -> f64 {
+    let pid = std::process::id().to_string();
+    if let Ok(out) = std::process::Command::new("ps").args(["-o", "rss=", "-p", &pid]).output() {
+        if let Ok(kb) = String::from_utf8_lossy(&out.stdout).trim().parse::<f64>() {
+            return ((kb / 1024.0) * 10.0).round() / 10.0;
+        }
+    }
     2.4
 }
 
@@ -812,7 +875,8 @@ mod tests {
 
     #[test]
     fn test_existing_omnimouse_json_backward_compatibility() {
-        let cfg = load_config();
+        let repo_cfg = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("OmniMouse.json");
+        let cfg = load_config_from_path(&repo_cfg).expect("repo OmniMouse.json should parse");
         assert!(cfg.profiles.len() >= 24);
         assert_eq!(cfg.profiles[0].name, "Default (Global)");
         assert!(!cfg.modules.device_switcher.devices.is_empty());
@@ -851,6 +915,21 @@ mod tests {
     }
 
     #[test]
+    fn test_corrupt_config_creates_backup_instead_of_silent_wipe() {
+        let path = env::temp_dir().join(format!("omnimouse_corrupt_{}.json", std::process::id()));
+        let bak = path.with_extension("json.bak");
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(&bak);
+        fs::write(&path, "{ invalid json").unwrap();
+
+        let recovered = load_config_from_path_or_recover(&path);
+        assert_eq!(recovered.version, "2.0.0");
+        assert_eq!(fs::read_to_string(&bak).unwrap(), "{ invalid json");
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(&bak);
+    }
+
+    #[test]
     fn test_feature_specs_and_flags_parity() {
         let mut cfg = AppConfig::default();
         assert_eq!(FEATURE_SPECS.len(), cfg.feature_flags().len());
@@ -860,5 +939,24 @@ mod tests {
             assert_eq!(cfg.feature_flags()[i], !before);
         }
         assert!(cfg.feature_flag_mut(FEATURE_SPECS.len()).is_none());
+    }
+
+    #[test]
+    fn test_defaults_and_presets_consistency() {
+        let devs = default_devices();
+        assert!(!devs.iter().any(|d| d.name.contains("KIKY") || d.name.contains("Kantor")));
+
+        let profs = default_profiles();
+        let bl = default_blacklist();
+        for p in &profs {
+            if p.buttons.values().any(|v| is_active_action(v)) {
+                assert!(
+                    !bl.iter().any(|b| b.eq_ignore_ascii_case(&p.process)),
+                    "profile {} ({}) has active remaps but is blacklisted",
+                    p.name,
+                    p.process
+                );
+            }
+        }
     }
 }

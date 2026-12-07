@@ -16,9 +16,13 @@ $CargoPath = Join-Path $Root "Cargo.toml"
 
 function Invoke-Git {
     param([string[]]$GitArgs)
-    $out = & git -C $Root @GitArgs
-    if ($LASTEXITCODE -ne 0) {
-        throw "git $($GitArgs -join ' ') gagal (exit $LASTEXITCODE)"
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $out = & git -C $Root @GitArgs 2>&1
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $prev
+    if ($code -ne 0) {
+        throw "git $($GitArgs -join ' ') gagal (exit $code): $($out -join ' ')"
     }
     return $out
 }
@@ -63,6 +67,13 @@ if (-not (Test-GitOk @("remote", "get-url", "origin"))) {
 
 Invoke-Git @("fetch", "origin", "--tags", "--quiet") | Out-Null
 
+$aheadBehind = (& git -C $Root rev-list --left-right --count "origin/$branch...HEAD" 2>$null)
+if ($LASTEXITCODE -eq 0 -and $aheadBehind -match '^(\d+)\s+\d+$') {
+    if ([int]$Matches[1] -gt 0) {
+        throw "Branch lokal tertinggal $($Matches[1]) commit dari origin/$branch. Jalankan git pull lebih dulu."
+    }
+}
+
 $cargoRaw = [System.IO.File]::ReadAllText($CargoPath)
 if ($cargoRaw -notmatch '(?m)^version\s*=\s*"(\d+\.\d+\.\d+)"') {
     throw "Versi semver tidak ditemukan di Cargo.toml"
@@ -77,6 +88,9 @@ foreach ($tag in (& git -C $Root tag -l "v*.*.*")) {
 }
 
 $targetVer = if ($explicitVer) {
+    if ([version]$explicitVer -le $highest) {
+        throw "Versi target $explicitVer harus lebih tinggi dari versi saat ini ($highest)."
+    }
     $explicitVer
 } else {
     switch ($Target) {
@@ -94,7 +108,17 @@ if (Test-GitOk @("rev-parse", "-q", "--verify", "refs/tags/$tagName")) {
 $updatedCargo = ([regex]'(?m)^version\s*=\s*"[^"]+"').Replace($cargoRaw, "version = `"$targetVer`"", 1)
 [System.IO.File]::WriteAllText($CargoPath, $updatedCargo, (New-Object System.Text.UTF8Encoding($false)))
 
-Invoke-Git @("add", "Cargo.toml") | Out-Null
+$LockPath = Join-Path $Root "Cargo.lock"
+if ((Test-Path $LockPath) -and (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    $prevErr = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & cargo update --manifest-path $CargoPath -p OmniMouse --offline *> $null
+    $ErrorActionPreference = $prevErr
+}
+
+$toStage = @("Cargo.toml")
+if (Test-Path $LockPath) { $toStage += "Cargo.lock" }
+Invoke-Git (@("add") + $toStage) | Out-Null
 Invoke-Git @("commit", "-m", "chore(release): $tagName") | Out-Null
 Invoke-Git @("tag", "-a", $tagName, "-m", "Release $tagName") | Out-Null
 Invoke-Git @("push", "origin", $branch, "--follow-tags") | Out-Null

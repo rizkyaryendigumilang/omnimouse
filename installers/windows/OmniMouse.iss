@@ -42,7 +42,6 @@ Name: "startup"; Description: "Launch OmniMouse Studio automatically with &Windo
 
 [Files]
 Source: "..\..\target\release\OmniMouse.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\..\OmniMouse.json"; DestDir: "{app}"; Flags: onlyifdoesntexist
 Source: "..\..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\OmniMouse_Master_Cheatsheet_Complete.md"; DestDir: "{app}"; Flags: ignoreversion
 

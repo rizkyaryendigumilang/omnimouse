@@ -91,6 +91,9 @@ struct UnixOmniMouseApp {
     discover_result: Arc<Mutex<Option<Vec<DiscoveredPeer>>>>,
     is_scanning: bool,
     discover_msg: Option<String>,
+    pending_delete_idx: Option<usize>,
+    custom_keystroke_btn: Option<String>,
+    custom_keystroke_buf: String,
     saved_until: Option<Instant>,
     ram_mb: f64,
     last_ram_poll: Instant,
@@ -119,6 +122,9 @@ impl UnixOmniMouseApp {
             discover_result: Arc::new(Mutex::new(None)),
             is_scanning: false,
             discover_msg: None,
+            pending_delete_idx: None,
+            custom_keystroke_btn: None,
+            custom_keystroke_buf: String::new(),
             saved_until: None,
             ram_mb: get_process_ram_mb(),
             last_ram_poll: Instant::now(),
@@ -201,11 +207,75 @@ impl UnixOmniMouseApp {
         };
         ui.add(egui::Button::new(RichText::new(txt).color(TEXT_PRIMARY)).fill(bg))
             .clicked()
+        if let Some(del_idx) = self.pending_delete_idx {
+            let prof_label = self
+                .cfg
+                .read()
+                .ok()
+                .and_then(|c| c.profiles.get(del_idx).map(|p| p.name.clone()))
+                .unwrap_or_default();
+            egui::Window::new("Confirm Delete Profile")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.label(format!("Remove profile '{}'?", prof_label));
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel").clicked() {
+                            self.pending_delete_idx = None;
+                        }
+                        if ui.add(egui::Button::new("Delete").fill(ACCENT_RED)).clicked() {
+                            if let Ok(mut c) = self.cfg.write() {
+                                if del_idx > 0 && del_idx < c.profiles.len() {
+                                    c.profiles.remove(del_idx);
+                                    self.selected_profile_idx = del_idx.saturating_sub(1);
+                                }
+                            }
+                            self.save();
+                            self.pending_delete_idx = None;
+                        }
+                    });
+                });
+        }
+
+        if let Some(btn_key) = self.custom_keystroke_btn.clone() {
+            egui::Window::new("Custom Keystroke")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.label(format!("Enter keystroke combo for {} (e.g. Ctrl+Shift+K):", btn_key));
+                    ui.text_edit_singleline(&mut self.custom_keystroke_buf);
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel").clicked() {
+                            self.custom_keystroke_btn = None;
+                        }
+                        if ui.add(egui::Button::new("Set").fill(ACCENT_BLUE)).clicked()
+                            && !self.custom_keystroke_buf.trim().is_empty()
+                        {
+                            let combo = format!("Custom ({})", self.custom_keystroke_buf.trim());
+                            if let Ok(mut c) = self.cfg.write() {
+                                if let Some(prof) = c.profiles.get_mut(self.selected_profile_idx) {
+                                    prof.buttons.insert(btn_key.clone(), combo);
+                                }
+                            }
+                            self.save();
+                            self.custom_keystroke_btn = None;
+                        }
+                    });
+                });
+        }
     }
 }
 
 impl eframe::App for UnixOmniMouseApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.is_saved_flashing() || self.is_scanning {
+            ctx.request_repaint_after(Duration::from_millis(120));
+        }
+
         // Apply pending auto-discover results
         let discovered = self
             .discover_result
@@ -292,12 +362,17 @@ impl eframe::App for UnixOmniMouseApp {
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                     Self::card_frame().show(ui, |ui| {
                         ui.set_width(180.0);
+                        let listening = self._kvm.is_listening();
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("●").color(ACCENT_GREEN).size(10.0));
+                            ui.label(
+                                RichText::new("●")
+                                    .color(if listening { ACCENT_GREEN } else { ACCENT_RED })
+                                    .size(10.0),
+                            );
                             let engine_lbl = if cfg!(target_os = "macos") {
-                                "macOS Engine Active"
+                                "macOS KVM Receiver"
                             } else {
-                                "Linux Engine Active"
+                                "Linux KVM Receiver"
                             };
                             ui.label(RichText::new(engine_lbl).size(12.0).strong().color(TEXT_PRIMARY));
                         });
@@ -306,7 +381,7 @@ impl eframe::App for UnixOmniMouseApp {
                             self.last_ram_poll = Instant::now();
                         }
                         ui.label(
-                            RichText::new(format!("RAM: ~{:.1} MB  •  0.0% CPU", self.ram_mb))
+                            RichText::new(format!("RAM: ~{:.1} MB • Config + KVM", self.ram_mb))
                                 .size(11.0)
                                 .color(TEXT_MUTED),
                         );
@@ -322,13 +397,21 @@ impl eframe::App for UnixOmniMouseApp {
                     .inner_margin(egui::Margin::symmetric(26.0, 20.0)),
             )
             .show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| match self.active_tab {
-                    TabId::Remap => self.ui_remap(ui),
-                    TabId::Features => self.ui_features(ui),
-                    TabId::Scroll => self.ui_scroll(ui),
-                    TabId::Devices => self.ui_devices(ui),
-                    TabId::Games => self.ui_games(ui),
-                });
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        ui.label(
+                            RichText::new("ℹ Local mouse hooks, remapping & Superpowers require Windows. Edits here sync OmniMouse.json & KVM receiver.")
+                                .size(11.0)
+                                .color(TEXT_MUTED),
+                        );
+                        ui.add_space(6.0);
+                        match self.active_tab {
+                            TabId::Remap => self.ui_remap(ui),
+                            TabId::Features => self.ui_features(ui),
+                            TabId::Scroll => self.ui_scroll(ui),
+                            TabId::Devices => self.ui_devices(ui, ctx),
+                            TabId::Games => self.ui_games(ui),
+                        }
+                    });
             });
 
         // New Profile Modal
@@ -376,6 +459,66 @@ impl eframe::App for UnixOmniMouseApp {
                     });
                 });
         }
+        if let Some(del_idx) = self.pending_delete_idx {
+            let prof_label = self
+                .cfg
+                .read()
+                .ok()
+                .and_then(|c| c.profiles.get(del_idx).map(|p| p.name.clone()))
+                .unwrap_or_default();
+            egui::Window::new("Confirm Delete Profile")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.label(format!("Remove profile '{}'?", prof_label));
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel").clicked() {
+                            self.pending_delete_idx = None;
+                        }
+                        if ui.add(egui::Button::new("Delete").fill(ACCENT_RED)).clicked() {
+                            if let Ok(mut c) = self.cfg.write() {
+                                if del_idx > 0 && del_idx < c.profiles.len() {
+                                    c.profiles.remove(del_idx);
+                                    self.selected_profile_idx = del_idx.saturating_sub(1);
+                                }
+                            }
+                            self.save();
+                            self.pending_delete_idx = None;
+                        }
+                    });
+                });
+        }
+
+        if let Some(btn_key) = self.custom_keystroke_btn.clone() {
+            egui::Window::new("Custom Keystroke")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.label(format!("Enter keystroke combo for {} (e.g. Ctrl+Shift+K):", btn_key));
+                    ui.text_edit_singleline(&mut self.custom_keystroke_buf);
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel").clicked() {
+                            self.custom_keystroke_btn = None;
+                        }
+                        if ui.add(egui::Button::new("Set").fill(ACCENT_BLUE)).clicked()
+                            && !self.custom_keystroke_buf.trim().is_empty()
+                        {
+                            let combo = format!("Custom ({})", self.custom_keystroke_buf.trim());
+                            if let Ok(mut c) = self.cfg.write() {
+                                if let Some(prof) = c.profiles.get_mut(self.selected_profile_idx) {
+                                    prof.buttons.insert(btn_key.clone(), combo);
+                                }
+                            }
+                            self.save();
+                            self.custom_keystroke_btn = None;
+                        }
+                    });
+                });
+        }
     }
 }
 
@@ -402,7 +545,7 @@ impl UnixOmniMouseApp {
                             .color(TEXT_MUTED),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new("● Auto-Adjust: Active").size(11.0).color(ACCENT_GREEN));
+                        ui.label(RichText::new("● Config Sync Only (Windows Hook)").size(11.0).color(TEXT_MUTED));
                         let af_lbl = if c.general.auto_follow_profile_in_gui {
                             "⚡ Auto-Follow: ON"
                         } else {
@@ -456,9 +599,7 @@ impl UnixOmniMouseApp {
                             .add(egui::Button::new(RichText::new("Delete").color(ACCENT_RED)))
                             .clicked()
                     {
-                        c.profiles.remove(self.selected_profile_idx);
-                        self.selected_profile_idx = self.selected_profile_idx.saturating_sub(1);
-                        need_save = true;
+                        self.pending_delete_idx = Some(self.selected_profile_idx);
                     }
                 });
             });
@@ -495,12 +636,21 @@ impl UnixOmniMouseApp {
                                 .buttons
                                 .entry(b_key.to_string())
                                 .or_insert_with(|| ACTION_PRESETS[0].to_string());
+                            let cur_val = entry.clone();
                             egui::ComboBox::from_id_salt(b_key)
                                 .width(ui.available_width().max(260.0))
-                                .selected_text(entry.as_str())
+                                .selected_text(cur_val.as_str())
                                 .show_ui(ui, |ui| {
+                                    if !cur_val.is_empty() && !ACTION_PRESETS.contains(&cur_val.as_str()) {
+                                        ui.selectable_value(entry, cur_val.clone(), cur_val.as_str());
+                                    }
                                     for &preset in ACTION_PRESETS {
-                                        if preset != "Custom Keystroke..." {
+                                        if preset == "Custom Keystroke..." {
+                                            if ui.selectable_label(false, preset).clicked() {
+                                                self.custom_keystroke_btn = Some(b_key.to_string());
+                                                self.custom_keystroke_buf.clear();
+                                            }
+                                        } else {
                                             ui.selectable_value(entry, preset.to_string(), preset);
                                         }
                                     }
@@ -549,6 +699,32 @@ impl UnixOmniMouseApp {
                         changed |= Self::toggle_row(ui, title, desc, flag);
                     }
                 }
+            });
+            ui.add_space(12.0);
+            Self::card_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new("GENERAL BEHAVIOR & SENSITIVITY").size(11.0).strong().color(TEXT_MUTED));
+                ui.add_space(8.0);
+                changed |= Self::toggle_row(ui, "Start Automatically on Sign-In", "Register LaunchAgent / autostart entry", &mut c.general.start_with_windows);
+                changed |= Self::toggle_row(ui, "KVM Device Switch Toast", "Show notification when switching active KVM target", &mut c.general.notify_on_device_switch);
+                changed |= Self::toggle_row(ui, "Anywhere Window Resize (Alt+RightClick)", "Allow resizing windows on Windows hosts", &mut c.modules.anywhere_window_drag.resize_enabled);
+                changed |= Self::toggle_row(ui, "Automatic Game Bypass", "Suspend remaps & effects while blacklisted games are focused", &mut c.general.game_auto_bypass);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Side Button Hold Threshold (ms)").strong().color(TEXT_PRIMARY));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.add(egui::Slider::new(&mut c.modules.smart_remap.hold_threshold_ms, 100..=1500)).changed() {
+                            changed = true;
+                        }
+                    });
+                });
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Taskbar Volume Step").strong().color(TEXT_PRIMARY));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.add(egui::Slider::new(&mut c.modules.taskbar_scroll_volume.volume_step, 1..=10)).changed() {
+                            changed = true;
+                        }
+                    });
+                });
             });
         }
         if changed {
@@ -606,17 +782,23 @@ impl UnixOmniMouseApp {
         }
     }
 
-    fn ui_devices(&mut self, ui: &mut egui::Ui) {
+    fn ui_devices(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         Self::page_header(
             ui,
             "Cross-Device Pointer Routing",
             "Control multiple computers using a single mouse over Wi-Fi, Ethernet, or Bluetooth PAN.",
         );
 
+        let listening = self._kvm.is_listening();
         Self::card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(RichText::new("● Port 15100 Listening").color(ACCENT_GREEN).size(11.5));
+                let (pt_txt, pt_col) = if listening {
+                    (format!("● Port {} Listening", KVM_DEFAULT_PORT), ACCENT_GREEN)
+                } else {
+                    (format!("● Port {} Busy", KVM_DEFAULT_PORT), ACCENT_RED)
+                };
+                ui.label(RichText::new(pt_txt).color(pt_col).size(11.5));
                 ui.label(
                     RichText::new(format!(
                         "This PC: {} ({})",
@@ -634,11 +816,13 @@ impl UnixOmniMouseApp {
                     if ui.button(lbl).clicked() && !self.is_scanning {
                         self.is_scanning = true;
                         let out = Arc::clone(&self.discover_result);
+                        let repaint_ctx = ctx.clone();
                         thread::spawn(move || {
                             let peers = discover_peers(Duration::from_millis(1500));
                             if let Ok(mut g) = out.lock() {
                                 *g = Some(peers);
                             }
+                            repaint_ctx.request_repaint();
                         });
                     }
                 });
@@ -673,9 +857,11 @@ impl UnixOmniMouseApp {
                         };
                         ui.label(badge);
                         ui.label(RichText::new("Name:").color(TEXT_SECONDARY));
-                        ui.add(egui::TextEdit::singleline(&mut dev.name).desired_width(140.0));
+                        ui.add(egui::TextEdit::singleline(&mut dev.name).desired_width(120.0));
                         ui.label(RichText::new("IP:").color(TEXT_SECONDARY));
-                        ui.add(egui::TextEdit::singleline(&mut dev.ip).desired_width(130.0));
+                        ui.add(egui::TextEdit::singleline(&mut dev.ip).desired_width(115.0));
+                        ui.label(RichText::new("Port:").color(TEXT_SECONDARY));
+                        ui.add(egui::DragValue::new(&mut dev.port).range(1..=65535));
 
                         if i > 0 {
                             let st = self
@@ -697,12 +883,14 @@ impl UnixOmniMouseApp {
                             }
                             if ui.button("⚡ Ping").clicked() {
                                 let ip = dev.ip.clone();
+                                let port = if dev.port == 0 { KVM_DEFAULT_PORT } else { dev.port };
                                 let states = Arc::clone(&self.ping_states);
+                                let repaint_ctx = ctx.clone();
                                 if let Ok(mut g) = states.lock() {
                                     g[i] = PingState::Pinging;
                                 }
                                 thread::spawn(move || {
-                                    let ok = ping_target(&ip, KVM_DEFAULT_PORT, 500);
+                                    let ok = ping_target(&ip, port, 500);
                                     if let Ok(mut g) = states.lock() {
                                         g[i] = if ok {
                                             PingState::Online
@@ -710,6 +898,7 @@ impl UnixOmniMouseApp {
                                             PingState::Offline
                                         };
                                     }
+                                    repaint_ctx.request_repaint();
                                 });
                             }
                         }
@@ -755,9 +944,26 @@ impl UnixOmniMouseApp {
             "Raw sensor passthrough with 0% input lag for esports titles.",
         );
 
+        let mut bypass_toggled = false;
+        if let Ok(mut c) = self.cfg.write() {
+            Self::card_frame().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                bypass_toggled = Self::toggle_row(
+                    ui,
+                    "Enable Automatic Game Bypass",
+                    "Suspend remaps, scroll inertia, and Superpowers when a listed process is focused",
+                    &mut c.general.game_auto_bypass,
+                );
+            });
+            ui.add_space(10.0);
+        }
+        if bypass_toggled {
+            self.save();
+        }
+
         Self::card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new("BLACKLISTED EXECUTABLES (AUTOMATIC HOOK SUSPENSION)").size(11.0).strong().color(TEXT_MUTED));
+            ui.label(RichText::new("BLACKLISTED EXECUTABLES (AUTOMATIC HOOK BYPASS)").size(11.0).strong().color(TEXT_MUTED));
             ui.add_space(8.0);
             ui.add(
                 egui::TextEdit::multiline(&mut self.blacklist_buf)
@@ -782,5 +988,65 @@ impl UnixOmniMouseApp {
                 self.save();
             }
         });
+        if let Some(del_idx) = self.pending_delete_idx {
+            let prof_label = self
+                .cfg
+                .read()
+                .ok()
+                .and_then(|c| c.profiles.get(del_idx).map(|p| p.name.clone()))
+                .unwrap_or_default();
+            egui::Window::new("Confirm Delete Profile")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.label(format!("Remove profile '{}'?", prof_label));
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel").clicked() {
+                            self.pending_delete_idx = None;
+                        }
+                        if ui.add(egui::Button::new("Delete").fill(ACCENT_RED)).clicked() {
+                            if let Ok(mut c) = self.cfg.write() {
+                                if del_idx > 0 && del_idx < c.profiles.len() {
+                                    c.profiles.remove(del_idx);
+                                    self.selected_profile_idx = del_idx.saturating_sub(1);
+                                }
+                            }
+                            self.save();
+                            self.pending_delete_idx = None;
+                        }
+                    });
+                });
+        }
+
+        if let Some(btn_key) = self.custom_keystroke_btn.clone() {
+            egui::Window::new("Custom Keystroke")
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.label(format!("Enter keystroke combo for {} (e.g. Ctrl+Shift+K):", btn_key));
+                    ui.text_edit_singleline(&mut self.custom_keystroke_buf);
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel").clicked() {
+                            self.custom_keystroke_btn = None;
+                        }
+                        if ui.add(egui::Button::new("Set").fill(ACCENT_BLUE)).clicked()
+                            && !self.custom_keystroke_buf.trim().is_empty()
+                        {
+                            let combo = format!("Custom ({})", self.custom_keystroke_buf.trim());
+                            if let Ok(mut c) = self.cfg.write() {
+                                if let Some(prof) = c.profiles.get_mut(self.selected_profile_idx) {
+                                    prof.buttons.insert(btn_key.clone(), combo);
+                                }
+                            }
+                            self.save();
+                            self.custom_keystroke_btn = None;
+                        }
+                    });
+                });
+        }
     }
 }

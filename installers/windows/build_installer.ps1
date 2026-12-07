@@ -20,10 +20,11 @@ if (-not $VersionTag) {
 if (-not $VersionTag.StartsWith("v")) {
     $VersionTag = "v$VersionTag"
 }
-$VersionNum = $VersionTag.TrimStart("v")
+$VersionNum = $VersionTag -replace '^v', ''
 
 $DistDir = Join-Path $RepoRoot "dist-release"
 New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
+Get-ChildItem -Path $DistDir -File -Filter "omnimouse-*-windows-*" | Remove-Item -Force -ErrorAction SilentlyContinue
 
 $ReleaseExe = Join-Path $RepoRoot "target\release\OmniMouse.exe"
 if (-not (Test-Path $ReleaseExe)) {
@@ -59,7 +60,7 @@ if ($LASTEXITCODE -ne 0) {
 $SetupOut = Join-Path $DistDir "$SetupBase.exe"
 Write-Host "Created Windows Installer: $SetupOut" -ForegroundColor Green
 
-# 3. Generate SHA256SUMS.txt for local dist-release artifacts
+# 3. Generate SHA256SUMS.txt for local dist-release artifacts (UTF-8 without BOM)
 $sumLines = Get-ChildItem -Path $DistDir -File |
     Where-Object { $_.Name -ne "SHA256SUMS.txt" } |
     Sort-Object Name |
@@ -67,5 +68,5 @@ $sumLines = Get-ChildItem -Path $DistDir -File |
         $h = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
         "$h  $($_.Name)"
     }
-Set-Content -Path (Join-Path $DistDir "SHA256SUMS.txt") -Value $sumLines -Encoding UTF8
+[System.IO.File]::WriteAllLines((Join-Path $DistDir "SHA256SUMS.txt"), [string[]]$sumLines, [System.Text.UTF8Encoding]::new($false))
 Write-Host "Updated SHA256SUMS.txt in $DistDir" -ForegroundColor Cyan

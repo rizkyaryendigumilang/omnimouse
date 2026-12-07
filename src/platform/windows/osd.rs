@@ -13,20 +13,46 @@ use super::gdiplus::{
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, DeleteObject, EndPaint, InvalidateRect, SetBkMode, DT_CENTER, DT_END_ELLIPSIS,
-    DT_LEFT, DT_SINGLELINE, DT_VCENTER, PAINTSTRUCT, TRANSPARENT,
+    BeginPaint, DeleteObject, EndPaint, GetMonitorInfoW, InvalidateRect, MonitorFromPoint,
+    SetBkMode, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST, PAINTSTRUCT, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetSystemMetrics, KillTimer,
-    PostMessageW, SetForegroundWindow, SetLayeredWindowAttributes, SetTimer, SetWindowPos,
-    ShowWindow, HWND_TOPMOST, IDC_ARROW, IDC_HAND, LWA_ALPHA, LWA_COLORKEY, SM_CXSCREEN,
-    SM_CYSCREEN, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WM_ACTIVATE, WM_APP,
-    WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT, WM_TIMER, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetCursorPos,
+    GetSystemMetrics, KillTimer, PostMessageW, SetForegroundWindow, SetLayeredWindowAttributes,
+    SetTimer, SetWindowPos, ShowWindow, HWND_TOPMOST, IDC_ARROW, IDC_HAND, LWA_ALPHA, LWA_COLORKEY,
+    SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE,
+    WM_ACTIVATE, WM_APP, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT, WM_TIMER, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
+
+unsafe fn active_monitor_work_area(ref_pt: Option<(i32, i32)>) -> RECT {
+    let pt = match ref_pt {
+        Some((x, y)) => POINT { x, y },
+        None => {
+            let mut cur: POINT = std::mem::zeroed();
+            GetCursorPos(&mut cur);
+            cur
+        }
+    };
+    let hmon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+    if !hmon.is_null() {
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(hmon, &mut mi) != 0 {
+            return mi.rcWork;
+        }
+    }
+    RECT {
+        left: 0,
+        top: 0,
+        right: GetSystemMetrics(SM_CXSCREEN),
+        bottom: GetSystemMetrics(SM_CYSCREEN),
+    }
+}
 
 pub const WM_OSD_DISPATCH: u32 = WM_APP + 101;
 
@@ -128,6 +154,8 @@ impl OSDManager {
             }
         }
         for cmd in cmds {
+            let mut destroy_old_ai: Option<HWND> = None;
+            let mut foreground_ai: Option<HWND> = None;
             OSD_STATE.with(|cell| {
                 let mut st = cell.borrow_mut();
                 st.ensure_classes();
@@ -143,11 +171,21 @@ impl OSDManager {
                     } => st.render_device_switcher(devices, active_index),
                     OsdCommand::HideDeviceSwitcher => st.hide_device_switcher(),
                     OsdCommand::ShowAiRing { x, y, callback } => {
-                        st.render_ai_ring(x, y, callback)
+                        let (old_h, new_h) = st.render_ai_ring(x, y, callback);
+                        destroy_old_ai = old_h;
+                        foreground_ai = new_h;
                     }
                     OsdCommand::ShowSpotlight { x, y } => st.render_spotlight(x, y),
                 }
             });
+            unsafe {
+                if let Some(old_h) = destroy_old_ai {
+                    DestroyWindow(old_h);
+                }
+                if let Some(new_h) = foreground_ai {
+                    SetForegroundWindow(new_h);
+                }
+            }
         }
     }
 }
@@ -264,8 +302,9 @@ impl OsdUiState {
                 .max(self.toast_sub.chars().count()) as i32;
             let w = (max_chars * 8 + 68).clamp(240, 480);
             let h = if self.toast_sub.is_empty() { 46 } else { 62 };
-            let x = (GetSystemMetrics(SM_CXSCREEN) - w) / 2;
-            let y = GetSystemMetrics(SM_CYSCREEN) - h - 72;
+            let mon = active_monitor_work_area(None);
+            let x = mon.left + ((mon.right - mon.left) - w) / 2;
+            let y = mon.bottom - h - 48;
 
             SetWindowPos(self.toast_hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
             InvalidateRect(self.toast_hwnd, std::ptr::null(), 1);
@@ -294,8 +333,9 @@ impl OsdUiState {
             let count = self.dev_list.len().max(1) as i32;
             let w = (count * 180 + 48).clamp(380, 720);
             let h = 104;
-            let x = (GetSystemMetrics(SM_CXSCREEN) - w) / 2;
-            let y = (GetSystemMetrics(SM_CYSCREEN) - h) / 2;
+            let mon = active_monitor_work_area(None);
+            let x = mon.left + ((mon.right - mon.left) - w) / 2;
+            let y = mon.top + ((mon.bottom - mon.top) - h) / 2;
 
             SetWindowPos(self.dev_hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
             InvalidateRect(self.dev_hwnd, std::ptr::null(), 1);
@@ -310,24 +350,29 @@ impl OsdUiState {
         }
     }
 
-    fn render_ai_ring(&mut self, x: i32, y: i32, callback: Arc<dyn Fn(&str) + Send + Sync>) {
+    fn render_ai_ring(&mut self, x: i32, y: i32, callback: Arc<dyn Fn(&str) + Send + Sync>) -> (Option<HWND>, Option<HWND>) {
         self.ai_callback = Some(callback);
         self.ai_hover = None;
 
         unsafe {
-            if !self.ai_hwnd.is_null() {
-                DestroyWindow(self.ai_hwnd);
+            let old = if !self.ai_hwnd.is_null() {
+                let h = self.ai_hwnd;
                 self.ai_hwnd = std::ptr::null_mut();
-            }
+                Some(h)
+            } else {
+                None
+            };
             let w = 236;
             let h = 36 + (AI_ACTIONS.len() as i32) * 48 + 10;
-            let px = (x + 10).min(GetSystemMetrics(SM_CXSCREEN) - w - 12).max(12);
-            let py = (y + 10).min(GetSystemMetrics(SM_CYSCREEN) - h - 12).max(12);
+            let mon = active_monitor_work_area(Some((x, y)));
+            let px = (x + 10).min(mon.right - w - 12).max(mon.left + 12);
+            let py = (y + 10).min(mon.bottom - h - 12).max(mon.top + 12);
 
-            self.ai_hwnd = create_osd_popup("OmniMouseAiCls", 0, px, py, w, h);
-            SetLayeredWindowAttributes(self.ai_hwnd, 0, 245, LWA_ALPHA);
-            SetWindowPos(self.ai_hwnd, HWND_TOPMOST, px, py, w, h, SWP_SHOWWINDOW);
-            SetForegroundWindow(self.ai_hwnd);
+            let hwnd = create_osd_popup("OmniMouseAiCls", 0, px, py, w, h);
+            self.ai_hwnd = hwnd;
+            SetLayeredWindowAttributes(hwnd, 0, 245, LWA_ALPHA);
+            SetWindowPos(hwnd, HWND_TOPMOST, px, py, w, h, SWP_SHOWWINDOW);
+            (old, (!hwnd.is_null()).then_some(hwnd))
         }
     }
 

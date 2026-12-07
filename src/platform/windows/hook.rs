@@ -15,7 +15,7 @@ use crate::config::{compress_process_memory, is_active_action, AppConfig, Profil
 use crate::network_kvm::{KVMManager, KVM_DEFAULT_PORT};
 use super::osd::OSDManager;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -32,13 +32,15 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetAncestor, GetClassNameW, GetForegroundWindow, GetMessageW,
-    GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, PostThreadMessageW,
-    SendMessageTimeoutW, SetCursorPos, SetWindowPos, SetWindowsHookExW, TranslateMessage,
-    UnhookWindowsHookEx, WindowFromPoint, GA_ROOT, GWL_EXSTYLE, HHOOK, HTCAPTION, HWND_NOTOPMOST,
-    HWND_TOPMOST, MSG, MSLLHOOKSTRUCT, SMTO_ABORTIFHUNG, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    WH_MOUSE_LL, WM_APPCOMMAND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP,
-    WM_XBUTTONDOWN, WM_XBUTTONUP, WS_EX_TOPMOST,
+    GetSystemMetrics, GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    PostThreadMessageW, SendMessageTimeoutW, SetCursorPos, SetWindowPos, SetWindowsHookExW,
+    ShowWindow, TranslateMessage, UnhookWindowsHookEx, WindowFromPoint, GA_ROOT, GWL_EXSTYLE,
+    HHOOK, HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, MSG, MSLLHOOKSTRUCT, SMTO_ABORTIFHUNG,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_ASYNCWINDOWPOS,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_RESTORE, WH_MOUSE_LL, WM_APPCOMMAND, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCHITTEST, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_XBUTTONDOWN, WM_XBUTTONUP,
+    WS_EX_TOPMOST, WS_MAXIMIZE, GWL_STYLE,
 };
 
 const XBUTTON1_ID: u16 = 0x0001;
@@ -52,6 +54,7 @@ pub type ProfileChangeFn = Arc<dyn Fn(Profile, String) + Send + Sync>;
 // =========================================================================
 pub struct KineticScrollEngine {
     state: Arc<Mutex<KineticState>>,
+    wake: Arc<Condvar>,
     running: Arc<AtomicBool>,
 }
 
@@ -68,35 +71,52 @@ impl KineticScrollEngine {
             friction: 0.88,
             last_tick: Instant::now() - Duration::from_secs(5),
         }));
+        let wake = Arc::new(Condvar::new());
         let running = Arc::new(AtomicBool::new(true));
 
         let st_clone = Arc::clone(&state);
+        let wake_clone = Arc::clone(&wake);
         let run_clone = Arc::clone(&running);
         thread::spawn(move || {
+            let mut guard = match st_clone.lock() {
+                Ok(g) => g,
+                Err(_) => return,
+            };
             while run_clone.load(Ordering::Relaxed) {
-                thread::sleep(Duration::from_millis(9)); // ~110 FPS
-                let mut step: i32 = 0;
-                if let Ok(mut s) = st_clone.lock() {
-                    if s.momentum.abs() > 3.0 {
-                        step = (s.momentum * 0.18) as i32;
-                        if step == 0 {
-                            step = if s.momentum > 0.0 { 1 } else { -1 };
-                        }
-                        let decay = s.friction.clamp(0.70, 0.96);
-                        s.momentum *= decay;
-                    } else {
-                        s.momentum = 0.0;
-                    }
+                while run_clone.load(Ordering::Relaxed) && guard.momentum.abs() <= 3.0 {
+                    guard.momentum = 0.0;
+                    guard = match wake_clone.wait(guard) {
+                        Ok(g) => g,
+                        Err(_) => return,
+                    };
                 }
+                if !run_clone.load(Ordering::Relaxed) {
+                    break;
+                }
+                let mut step = (guard.momentum * 0.18) as i32;
+                if step == 0 {
+                    step = if guard.momentum > 0.0 { 1 } else { -1 };
+                }
+                let decay = guard.friction.clamp(0.70, 0.96);
+                guard.momentum *= decay;
+                if guard.momentum.abs() <= 3.0 {
+                    guard.momentum = 0.0;
+                }
+                drop(guard);
                 if step != 0 {
                     unsafe {
                         mouse_event(MOUSEEVENTF_WHEEL, 0, 0, step, 0);
                     }
                 }
+                thread::sleep(Duration::from_millis(9)); // ~110 FPS only while gliding
+                guard = match st_clone.lock() {
+                    Ok(g) => g,
+                    Err(_) => return,
+                };
             }
         });
 
-        Self { state, running }
+        Self { state, wake, running }
     }
 
     pub fn add_delta(&self, raw_delta: i32, free_spin: bool, friction: f64) {
@@ -112,11 +132,20 @@ impl KineticScrollEngine {
                 s.momentum = 0.0;
             }
             s.momentum += (raw_delta as f64) * boost;
+            self.wake.notify_one();
+        }
+    }
+
+    pub fn clear(&self) {
+        if let Ok(mut s) = self.state.lock() {
+            s.momentum = 0.0;
         }
     }
 
     pub fn stop(&self) {
         self.running.store(false, Ordering::SeqCst);
+        self.clear();
+        self.wake.notify_all();
     }
 
     #[cfg(test)]
@@ -199,20 +228,48 @@ pub fn parse_action_vks(action_str: &str) -> Vec<u8> {
         return vec![vk];
     }
 
-    let combo = match (action_str.find('('), action_str.rfind(')')) {
+    let combo = match (action_str.rfind('('), action_str.rfind(')')) {
         (Some(l), Some(r)) if r > l => &action_str[l + 1..r],
         _ => action_str,
     };
 
-    combo
-        .split('+')
+    // Split on '+' while preserving literal trailing '+' (e.g. "Ctrl++")
+    let mut parts: Vec<&str> = Vec::new();
+    let bytes = combo.as_bytes();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'+' {
+            let tok = combo[start..i].trim();
+            if !tok.is_empty() {
+                parts.push(tok);
+                start = i + 1;
+            } else if i + 1 == bytes.len() {
+                parts.push("+");
+                start = i + 1;
+            }
+        }
+        i += 1;
+    }
+    if start < combo.len() {
+        let tail = combo[start..].trim();
+        if !tail.is_empty() {
+            parts.push(tail);
+        }
+    }
+
+    parts
+        .into_iter()
         .filter_map(|raw| {
-            let p = raw.trim().to_lowercase();
+            let p = raw.to_lowercase();
+            if p == "+" {
+                return Some(0xBB);
+            }
             if let Some(&(_, vk)) = KEY_NAME_VKS.iter().find(|&&(k, _)| k == p) {
                 return Some(vk);
             }
             if let Some(n) = p.strip_prefix('f').and_then(|s| s.parse::<u8>().ok()) {
-                if (1..=12).contains(&n) {
+                if (1..=24).contains(&n) {
                     return Some(0x6F + n);
                 }
             }
@@ -268,11 +325,47 @@ const fn wheel_delta(info: &MSLLHOOKSTRUCT) -> i16 {
     ((info.mouseData >> 16) as u16) as i16
 }
 
+fn is_taskbar_class(name: &str) -> bool {
+    matches!(name, "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+}
+
 fn is_shell_window_class(name: &str) -> bool {
-    matches!(
-        name,
-        "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Progman" | "WorkerW"
-    )
+    is_taskbar_class(name) || matches!(name, "Progman" | "WorkerW")
+}
+
+fn is_point_on_taskbar(pt: POINT) -> bool {
+    unsafe {
+        let hwnd_under = WindowFromPoint(pt);
+        if hwnd_under.is_null() {
+            return false;
+        }
+        let root = GetAncestor(hwnd_under, GA_ROOT);
+        let target = if root.is_null() { hwnd_under } else { root };
+        let mut cls_buf = [0u16; 64];
+        let len = GetClassNameW(target, cls_buf.as_mut_ptr(), cls_buf.len() as i32) as usize;
+        len > 0 && is_taskbar_class(&String::from_utf16_lossy(&cls_buf[..len]))
+    }
+}
+
+fn is_point_on_caption(pt: POINT) -> bool {
+    unsafe {
+        let root_hwnd = GetAncestor(WindowFromPoint(pt), GA_ROOT);
+        if root_hwnd.is_null() {
+            return false;
+        }
+        let lparam = ((pt.y as isize) << 16) | ((pt.x as isize) & 0xFFFF);
+        let mut hit: usize = 0;
+        SendMessageTimeoutW(
+            root_hwnd,
+            WM_NCHITTEST,
+            0,
+            lparam,
+            SMTO_ABORTIFHUNG,
+            50,
+            &mut hit,
+        ) != 0
+            && hit == HTCAPTION as usize
+    }
 }
 
 fn root_window_rect(pt: POINT) -> Option<(HWND, RECT)> {
@@ -303,7 +396,9 @@ fn click_mouse_synthetic(down: u32, up: u32, data: i32) {
 #[derive(Clone, Copy)]
 struct HookFlags {
     bypassed: bool,
+    notify_device_switch: bool,
     anywhere_drag: bool,
+    anywhere_resize: bool,
     canvas_pan: bool,
     taskbar_vol: bool,
     vol_step: u32,
@@ -320,13 +415,17 @@ struct HookFlags {
     smart_remap: bool,
     smart_hold_ms: u64,
     ai_ring: bool,
+    shake_spotlight: bool,
 }
 
 impl HookFlags {
-    fn from_modules(bypassed: bool, m: &crate::config::ModulesConfig) -> Self {
+    fn from_config(bypassed: bool, c: &AppConfig) -> Self {
+        let m = &c.modules;
         Self {
             bypassed,
+            notify_device_switch: c.general.notify_on_device_switch,
             anywhere_drag: m.anywhere_window_drag.enabled,
+            anywhere_resize: m.anywhere_window_drag.resize_enabled,
             canvas_pan: m.canvas_pan_360.enabled,
             taskbar_vol: m.taskbar_scroll_volume.enabled,
             vol_step: m.taskbar_scroll_volume.volume_step,
@@ -343,6 +442,7 @@ impl HookFlags {
             smart_remap: m.smart_remap.enabled,
             smart_hold_ms: m.smart_remap.hold_threshold_ms,
             ai_ring: m.ai_action_ring.enabled,
+            shake_spotlight: m.shake_spotlight.enabled,
         }
     }
 }
@@ -367,6 +467,7 @@ struct HookMutableState {
     // Middle button hold / device switcher
     mbutton_down_time: Option<Instant>,
     mbutton_is_held: bool,
+    mbutton_modifier_consumed: bool,
     mbutton_seq: u64,
     current_device_selection: usize,
 
@@ -374,6 +475,7 @@ struct HookMutableState {
     xbutton1_down_time: Option<Instant>,
     xbutton2_down_time: Option<Instant>,
     last_button5_up_time: Option<Instant>,
+    button5_tap_seq: u64,
 
     // Window drag / resize (Alt+Left / Alt+Right)
     alt_win_op: Option<AltWinOp>,
@@ -390,8 +492,10 @@ struct HookMutableState {
     swallowed_rbutton: bool,
 
     // Shake-to-find
+    shake_initialized: bool,
     last_shake_pt: (i32, i32),
-    last_shake_dx: i32,
+    shake_accum_dx: i32,
+    last_shake_dir: i32,
     last_shake_time: Instant,
     shake_count: u32,
 }
@@ -406,20 +510,24 @@ impl Default for HookMutableState {
             current_proc_name: String::new(),
             mbutton_down_time: None,
             mbutton_is_held: false,
+            mbutton_modifier_consumed: false,
             mbutton_seq: 0,
             current_device_selection: 0,
             xbutton1_down_time: None,
             xbutton2_down_time: None,
             last_button5_up_time: None,
+            button5_tap_seq: 0,
             alt_win_op: None,
             is_canvas_panning: false,
             pan_start_pt: (0, 0),
             mic_is_muted: false,
             swallowed_lbutton: false,
             swallowed_rbutton: false,
+            shake_initialized: false,
             last_shake_pt: (0, 0),
-            last_shake_dx: 0,
-            last_shake_time: Instant::now() - Duration::from_secs(10),
+            shake_accum_dx: 0,
+            last_shake_dir: 0,
+            last_shake_time: Instant::now(),
             shake_count: 0,
         }
     }
@@ -429,13 +537,54 @@ impl HookMutableState {
     fn clear_transient(&mut self) {
         self.mbutton_down_time = None;
         self.mbutton_is_held = false;
+        self.mbutton_modifier_consumed = false;
         self.mbutton_seq = self.mbutton_seq.wrapping_add(1);
         self.xbutton1_down_time = None;
         self.xbutton2_down_time = None;
+        self.button5_tap_seq = self.button5_tap_seq.wrapping_add(1);
         self.alt_win_op = None;
         self.is_canvas_panning = false;
         self.swallowed_lbutton = false;
         self.swallowed_rbutton = false;
+    }
+
+    fn detect_shake(&mut self, x: i32, y: i32, now: Instant) -> bool {
+        if !self.shake_initialized {
+            self.shake_initialized = true;
+            self.last_shake_pt = (x, y);
+            self.last_shake_time = now;
+            return false;
+        }
+        let step_dx = x - self.last_shake_pt.0;
+        self.last_shake_pt = (x, y);
+        let elapsed = now.duration_since(self.last_shake_time).as_secs_f64();
+        if elapsed > 0.45 {
+            self.shake_count = 0;
+            self.shake_accum_dx = 0;
+            self.last_shake_dir = 0;
+        }
+        if step_dx == 0 {
+            return false;
+        }
+        self.last_shake_time = now;
+        let dir = if step_dx > 0 { 1 } else { -1 };
+        if dir == self.last_shake_dir || self.last_shake_dir == 0 {
+            self.shake_accum_dx += step_dx;
+            self.last_shake_dir = dir;
+        } else {
+            // Reversed direction: count if prior leg traveled >= 30px
+            if self.shake_accum_dx.abs() >= 30 {
+                self.shake_count += 1;
+            }
+            self.shake_accum_dx = step_dx;
+            self.last_shake_dir = dir;
+            if self.shake_count >= 3 {
+                self.shake_count = 0;
+                self.shake_accum_dx = 0;
+                return true;
+            }
+        }
+        false
     }
 }
 
@@ -601,24 +750,24 @@ impl MouseHookEngine {
             }
 
             let h_proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if h_proc.is_null() {
-                return String::new();
-            }
+            let proc_name = if h_proc.is_null() {
+                String::new()
+            } else {
+                let mut buf = [0u16; 512];
+                let mut size: u32 = buf.len() as u32;
+                let ok = QueryFullProcessImageNameW(h_proc, 0, buf.as_mut_ptr(), &mut size);
+                CloseHandle(h_proc);
 
-            let mut buf = [0u16; 512];
-            let mut size: u32 = buf.len() as u32;
-            let ok = QueryFullProcessImageNameW(h_proc, 0, buf.as_mut_ptr(), &mut size);
-            CloseHandle(h_proc);
-
-            if ok == 0 || size == 0 {
-                return String::new();
-            }
-
-            let full = String::from_utf16_lossy(&buf[..size as usize]);
-            let proc_name = std::path::Path::new(&full)
-                .file_name()
-                .map(|n| n.to_string_lossy().to_lowercase())
-                .unwrap_or_default();
+                if ok == 0 || size == 0 {
+                    String::new()
+                } else {
+                    let full = String::from_utf16_lossy(&buf[..size as usize]);
+                    std::path::Path::new(&full)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_lowercase())
+                        .unwrap_or_default()
+                }
+            };
 
             if let Ok(mut s) = self.state.lock() {
                 s.cached_hwnd = hwnd as usize;
@@ -821,10 +970,16 @@ impl MouseHookEngine {
         let pt = info.pt;
         if wparam == WM_MBUTTONDOWN {
             if is_vk_down(VK_SHIFT) && f.mic_mute {
+                if let Ok(mut st) = self.state.lock() {
+                    st.mbutton_modifier_consumed = true;
+                }
                 self.toggle_mic_mute();
                 return true;
             }
             if is_vk_down(VK_CONTROL) && f.teleport {
+                if let Ok(mut st) = self.state.lock() {
+                    st.mbutton_modifier_consumed = true;
+                }
                 self.teleport_cursor_to_next_monitor(pt);
                 return true;
             }
@@ -834,13 +989,18 @@ impl MouseHookEngine {
             .and_then(|p| p.buttons.get("Middle Button"))
             .map(String::as_str)
             .unwrap_or("");
-        let has_m_action = is_active_action(m_action);
+        let has_m_action = f.smart_remap && is_active_action(m_action);
+        let pin_hit = f.pin_enabled && !has_m_action && is_point_on_caption(pt);
 
         if wparam == WM_MBUTTONDOWN {
+            if !(has_m_action || f.dev_enabled || pin_hit) {
+                return false;
+            }
             let seq = self
                 .state
                 .lock()
                 .map(|mut st| {
+                    st.mbutton_modifier_consumed = false;
                     st.mbutton_down_time = Some(Instant::now());
                     st.mbutton_is_held = false;
                     st.mbutton_seq = st.mbutton_seq.wrapping_add(1);
@@ -869,7 +1029,7 @@ impl MouseHookEngine {
                     }
                 });
             }
-            return has_m_action || f.dev_enabled || f.pin_enabled;
+            return true;
         }
 
         if wparam == WM_MOUSEWHEEL && f.dev_enabled {
@@ -902,15 +1062,24 @@ impl MouseHookEngine {
             return false;
         }
 
-        let (was_held, dur_ms, sel_idx) = self
+        let (was_consumed, was_held, dur_ms, sel_idx, down_tracked) = self
             .state
             .lock()
             .map(|mut st| {
+                let consumed = std::mem::replace(&mut st.mbutton_modifier_consumed, false);
+                let tracked = st.mbutton_down_time.is_some();
                 let d = st.mbutton_down_time.take().map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
                 let held = std::mem::replace(&mut st.mbutton_is_held, false);
-                (held, d, st.current_device_selection)
+                (consumed, held, d, st.current_device_selection, tracked)
             })
-            .unwrap_or((false, 0, 0));
+            .unwrap_or((false, false, 0, 0, false));
+
+        if was_consumed {
+            return true;
+        }
+        if !down_tracked {
+            return false;
+        }
 
         if was_held {
             self.osd.hide_device_switcher();
@@ -921,22 +1090,40 @@ impl MouseHookEngine {
             if let Some(target) = target_opt {
                 if target.is_local {
                     self.kvm.disconnect_remote();
-                    self.osd.show_toast(&format!("Active Device: {}", target.name), "Controlling Local PC", 1500);
+                    if f.notify_device_switch {
+                        self.osd.show_toast(&format!("Active Device: {}", target.name), "Controlling Local PC", 1500);
+                    }
                 } else {
-                    let (remote_ip, t_name) = (target.ip.clone(), target.name.clone());
-                    self.osd.show_toast(&format!("Connecting to {}...", t_name), &format!("IP: {}", remote_ip), 1500);
+                    let (remote_ip, t_port, t_name) = (target.ip.clone(), target.port, target.name.clone());
+                    if f.notify_device_switch {
+                        self.osd.show_toast(&format!("Connecting to {}...", t_name), &format!("IP: {}:{}", remote_ip, t_port), 1500);
+                    }
                     let (osd_ok, osd_err) = (self.osd.clone(), self.osd.clone());
+                    let cfg_err = Arc::clone(&self.cfg);
+                    let notify = f.notify_device_switch;
                     self.kvm.connect_to_remote(
                         remote_ip,
-                        move |_| osd_ok.show_toast(&format!("Connected to {}", t_name), "Remote KVM Active", 1500),
-                        move |_, _| osd_err.show_toast("Remote Connection Failed", "Falling back to Local PC", 1800),
+                        t_port,
+                        move |_| {
+                            if notify {
+                                osd_ok.show_toast(&format!("Connected to {}", t_name), "Remote KVM Active", 1500);
+                            }
+                        },
+                        move |_, _| {
+                            if let Ok(mut c) = cfg_err.write() {
+                                c.modules.device_switcher.active_device_index = 0;
+                            }
+                            if notify {
+                                osd_err.show_toast("Remote Connection Failed", "Falling back to Local PC", 1800);
+                            }
+                        },
                     );
                 }
             }
             return true;
         }
 
-        if f.pin_enabled && dur_ms < 350 {
+        if f.pin_enabled && dur_ms < 350 && !has_m_action {
             unsafe {
                 let root_hwnd = GetAncestor(WindowFromPoint(pt), GA_ROOT);
                 if !root_hwnd.is_null() {
@@ -957,11 +1144,8 @@ impl MouseHookEngine {
             return true;
         }
 
-        if f.dev_enabled || f.pin_enabled {
-            click_mouse_synthetic(MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, 0);
-            return true;
-        }
-        false
+        click_mouse_synthetic(MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, 0);
+        true
     }
 
     fn handle_xbuttons(
@@ -971,13 +1155,15 @@ impl MouseHookEngine {
         f: &HookFlags,
         active_prof: Option<&Profile>,
     ) -> bool {
-        if !(f.smart_remap || f.canvas_pan) {
+        if !(f.smart_remap || f.canvas_pan || f.ai_ring) {
             return false;
         }
         let pt = info.pt;
         let btn_id = (info.mouseData >> 16) as u16;
         if wparam == WM_XBUTTONDOWN {
-            if btn_id == XBUTTON1_ID || (btn_id == XBUTTON2_ID && f.smart_remap) {
+            let capture_x1 = btn_id == XBUTTON1_ID && (f.smart_remap || f.canvas_pan);
+            let capture_x2 = btn_id == XBUTTON2_ID && (f.smart_remap || f.ai_ring);
+            if capture_x1 || capture_x2 {
                 if let Ok(mut st) = self.state.lock() {
                     if btn_id == XBUTTON1_ID {
                         st.xbutton1_down_time = Some(Instant::now());
@@ -985,6 +1171,7 @@ impl MouseHookEngine {
                         st.is_canvas_panning = false;
                     } else {
                         st.xbutton2_down_time = Some(Instant::now());
+                        st.button5_tap_seq = st.button5_tap_seq.wrapping_add(1);
                     }
                 }
                 return true;
@@ -995,14 +1182,18 @@ impl MouseHookEngine {
             return false;
         }
         if btn_id == XBUTTON1_ID {
-            let (dur_ms, was_panning) = self
+            let (tracked, dur_ms, was_panning) = self
                 .state
                 .lock()
                 .map(|mut st| {
+                    let tr = st.xbutton1_down_time.is_some();
                     let d = st.xbutton1_down_time.take().map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
-                    (d, std::mem::replace(&mut st.is_canvas_panning, false))
+                    (tr, d, std::mem::replace(&mut st.is_canvas_panning, false))
                 })
-                .unwrap_or((0, false));
+                .unwrap_or((false, 0, false));
+            if !tracked {
+                return false;
+            }
             if !was_panning {
                 if f.smart_remap {
                     if let Some(prof) = active_prof {
@@ -1021,46 +1212,89 @@ impl MouseHookEngine {
             }
             return true;
         }
-        if btn_id == XBUTTON2_ID && f.smart_remap {
-            let (dur_ms, is_double_click) = self
+        if btn_id == XBUTTON2_ID && (f.smart_remap || f.ai_ring) {
+            let (tracked, dur_ms, is_double_click, tap_seq) = self
                 .state
                 .lock()
                 .map(|mut st| {
+                    let tr = st.xbutton2_down_time.is_some();
                     let now = Instant::now();
                     let d = st.xbutton2_down_time.take().map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
-                    let dbl = st
-                        .last_button5_up_time
-                        .is_some_and(|t| now.duration_since(t) < Duration::from_millis(320));
-                    if dbl && f.ai_ring {
+                    let dbl = f.ai_ring
+                        && st
+                            .last_button5_up_time
+                            .is_some_and(|t| now.duration_since(t) < Duration::from_millis(320));
+                    if dbl {
                         st.last_button5_up_time = None;
-                        (d, true)
+                        st.button5_tap_seq = st.button5_tap_seq.wrapping_add(1);
+                        (tr, d, true, st.button5_tap_seq)
                     } else {
                         st.last_button5_up_time = Some(now);
-                        (d, false)
+                        st.button5_tap_seq = st.button5_tap_seq.wrapping_add(1);
+                        (tr, d, false, st.button5_tap_seq)
                     }
                 })
-                .unwrap_or((0, false));
+                .unwrap_or((false, 0, false, 0));
+
+            if !tracked {
+                return false;
+            }
 
             if is_double_click {
                 let osd_ai = self.osd.clone();
                 let cb = Arc::new(move |act_name: &str| {
                     execute_action_async("Copy (Ctrl+C)");
-                    thread::sleep(Duration::from_millis(80));
+                    thread::sleep(Duration::from_millis(120));
                     osd_ai.show_toast(&format!("AI: {}", act_name), "Selection copied to clipboard", 1500);
                 });
                 self.osd.show_ai_ring(pt.x, pt.y, cb);
                 return true;
             }
 
-            if let Some(prof) = active_prof {
-                self.dispatch_xbutton_action(
-                    prof,
-                    "Button 5 (Side Up)",
-                    "Button 5 (Long Press)",
-                    dur_ms,
-                    f.smart_hold_ms,
-                    XBUTTON2_ID,
-                );
+            if f.smart_remap {
+                if let Some(prof) = active_prof.cloned() {
+                    if !f.ai_ring || dur_ms >= f.smart_hold_ms {
+                        self.dispatch_xbutton_action(
+                            &prof,
+                            "Button 5 (Side Up)",
+                            "Button 5 (Long Press)",
+                            dur_ms,
+                            f.smart_hold_ms,
+                            XBUTTON2_ID,
+                        );
+                    } else {
+                        let st_arc = Arc::clone(&self.state);
+                        let smart_ms = f.smart_hold_ms;
+                        thread::spawn(move || {
+                            thread::sleep(Duration::from_millis(325));
+                            let still_single = st_arc
+                                .lock()
+                                .map(|st| st.button5_tap_seq == tap_seq)
+                                .unwrap_or(false);
+                            if still_single {
+                                let tap = prof.buttons.get("Button 5 (Side Up)").map(String::as_str).unwrap_or("");
+                                let _ = smart_ms;
+                                if is_active_action(tap) {
+                                    execute_action_async(tap);
+                                } else {
+                                    click_mouse_synthetic(MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, XBUTTON2_ID as i32);
+                                }
+                            }
+                        });
+                    }
+                }
+            } else {
+                let st_arc = Arc::clone(&self.state);
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_millis(325));
+                    let still_single = st_arc
+                        .lock()
+                        .map(|st| st.button5_tap_seq == tap_seq)
+                        .unwrap_or(false);
+                    if still_single {
+                        click_mouse_synthetic(MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, XBUTTON2_ID as i32);
+                    }
+                });
             }
             return true;
         }
@@ -1082,8 +1316,8 @@ impl MouseHookEngine {
             return false;
         }
 
-        // 0. Check Game Auto-Bypass & snapshot lightweight flags (zero full-config clones)
-        let cur_proc = self.get_active_process_name(Some(pt));
+        // 0. Check Game Auto-Bypass using foreground app & snapshot lightweight flags
+        let cur_proc = self.get_active_process_name(None);
         let is_move = wparam == WM_MOUSEMOVE;
         let (f, active_prof) = {
             let cfg = match self.cfg.read() {
@@ -1097,10 +1331,11 @@ impl MouseHookEngine {
                     .iter()
                     .any(|g| g.eq_ignore_ascii_case(&cur_proc));
             let prof = (!bypassed && !is_move).then(|| match_profile_for_process(&cfg.profiles, &cur_proc));
-            (HookFlags::from_modules(bypassed, &cfg.modules), prof)
+            (HookFlags::from_config(bypassed, &cfg), prof)
         };
 
         if f.bypassed {
+            self.kinetic_scroll.clear();
             if !is_move {
                 if let Ok(mut st) = self.state.lock() {
                     st.clear_transient();
@@ -1110,54 +1345,54 @@ impl MouseHookEngine {
         }
 
         if !is_move {
-            self.check_profile_transition(Some(cur_proc), Some(pt));
+            self.check_profile_transition(Some(cur_proc), None);
         }
 
-        // Forward remote KVM input if controlling external device
+        // Forward remote KVM input asynchronously if controlling external device (and suppress local actions)
         if self.kvm.is_client_active() {
-            match wparam {
+            if matches!(wparam, WM_MBUTTONDOWN | WM_MBUTTONUP) || (wparam == WM_MOUSEWHEEL && self.state.lock().map(|s| s.mbutton_is_held).unwrap_or(false)) {
+                if self.handle_middle_button(wparam, info, &f, active_prof.as_ref()) {
+                    return true;
+                }
+            }
+            let pkt_opt = match wparam {
                 WM_MOUSEMOVE => {
-                    self.kvm.send_mouse_packet(&format!("MOVE {} {}", pt.x, pt.y));
+                    let (vx, vy, vw, vh) = unsafe {
+                        (
+                            GetSystemMetrics(SM_XVIRTUALSCREEN),
+                            GetSystemMetrics(SM_YVIRTUALSCREEN),
+                            GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1),
+                            GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1),
+                        )
+                    };
+                    let nx = (((pt.x - vx) as i64 * 10000) / (vw as i64 - 1).max(1)).clamp(0, 10000);
+                    let ny = (((pt.y - vy) as i64 * 10000) / (vh as i64 - 1).max(1)).clamp(0, 10000);
+                    Some(format!("NMOVE {} {}", nx, ny))
                 }
-                WM_MOUSEWHEEL => {
-                    self.kvm.send_mouse_packet(&format!("WHEEL {}", wheel_delta(info)));
-                }
-                _ => {
-                    if let Some(pkt) = match wparam {
-                        WM_LBUTTONDOWN => Some("LDOWN"),
-                        WM_LBUTTONUP => Some("LUP"),
-                        WM_RBUTTONDOWN => Some("RDOWN"),
-                        WM_RBUTTONUP => Some("RUP"),
-                        _ => None,
-                    } {
-                        self.kvm.send_mouse_packet(pkt);
-                    }
-                }
+                WM_MOUSEWHEEL => Some(format!("WHEEL {}", wheel_delta(info))),
+                WM_MOUSEHWHEEL => Some(format!("HWHEEL {}", wheel_delta(info))),
+                WM_LBUTTONDOWN => Some("LDOWN".into()),
+                WM_LBUTTONUP => Some("LUP".into()),
+                WM_RBUTTONDOWN => Some("RDOWN".into()),
+                WM_RBUTTONUP => Some("RUP".into()),
+                WM_MBUTTONDOWN => Some("MDOWN".into()),
+                WM_MBUTTONUP => Some("MUP".into()),
+                _ => None,
+            };
+            if let Some(pkt) = pkt_opt {
+                self.kvm.send_mouse_packet(&pkt);
+                return !is_move;
             }
         }
 
         // 1. Shake-to-Find Spotlight
-        if is_move {
-            let mut trigger_spot = false;
-            if let Ok(mut st) = self.state.lock() {
-                let now = Instant::now();
-                let dx = pt.x - st.last_shake_pt.0;
-                let elapsed = now.duration_since(st.last_shake_time).as_secs_f64();
-                if dx.abs() > 35 && elapsed < 0.35 {
-                    if (dx > 0 && st.last_shake_dx < 0) || (dx < 0 && st.last_shake_dx > 0) {
-                        st.shake_count += 1;
-                        if st.shake_count >= 3 {
-                            st.shake_count = 0;
-                            trigger_spot = true;
-                        }
-                    }
-                    st.last_shake_dx = dx;
-                    st.last_shake_time = now;
-                } else if elapsed > 0.4 {
-                    st.shake_count = 0;
-                }
-                st.last_shake_pt = (pt.x, pt.y);
-            }
+        if is_move && f.shake_spotlight {
+            let now = Instant::now();
+            let trigger_spot = self
+                .state
+                .lock()
+                .map(|mut st| st.detect_shake(pt.x, pt.y, now))
+                .unwrap_or(false);
             if trigger_spot {
                 self.osd.show_shake_spotlight(pt.x, pt.y);
             }
@@ -1167,10 +1402,20 @@ impl MouseHookEngine {
         if f.anywhere_drag {
             match wparam {
                 WM_LBUTTONDOWN | WM_RBUTTONDOWN if is_vk_down(VK_MENU) => {
-                    if let Some((root_hwnd, orig_rect)) = root_window_rect(pt) {
+                    let is_resize = wparam == WM_RBUTTONDOWN;
+                    if is_resize && !f.anywhere_resize {
+                        // resize explicitly disabled in schema
+                    } else if let Some((root_hwnd, mut orig_rect)) = root_window_rect(pt) {
+                        unsafe {
+                            let style = GetWindowLongW(root_hwnd, GWL_STYLE) as u32;
+                            if (style & WS_MAXIMIZE) != 0 {
+                                ShowWindow(root_hwnd, SW_RESTORE);
+                                GetWindowRect(root_hwnd, &mut orig_rect);
+                            }
+                        }
                         if let Ok(mut st) = self.state.lock() {
                             st.alt_win_op = Some(AltWinOp {
-                                is_resize: wparam == WM_RBUTTONDOWN,
+                                is_resize,
                                 hwnd: root_hwnd as usize,
                                 start_pt: (pt.x, pt.y),
                                 orig_rect,
@@ -1194,7 +1439,7 @@ impl MouseHookEngine {
                                     orig.top,
                                     (orig.right - orig.left + dx).max(180),
                                     (orig.bottom - orig.top + dy).max(120),
-                                    SWP_NOMOVE | SWP_NOZORDER,
+                                    SWP_NOMOVE | SWP_NOZORDER | SWP_ASYNCWINDOWPOS,
                                 );
                             } else {
                                 SetWindowPos(
@@ -1204,11 +1449,11 @@ impl MouseHookEngine {
                                     orig.top + dy,
                                     0,
                                     0,
-                                    SWP_NOSIZE | SWP_NOZORDER,
+                                    SWP_NOSIZE | SWP_NOZORDER | SWP_ASYNCWINDOWPOS,
                                 );
                             }
                         }
-                        return true;
+                        return false;
                     }
                 }
                 WM_LBUTTONUP | WM_RBUTTONUP => {
@@ -1233,24 +1478,24 @@ impl MouseHookEngine {
             }
         }
 
-        // 3. 360° Canvas Pan (Button 4 + Drag)
+        // 3. 360° Canvas Pan (Button 4 + Drag; pan_start_pt remains anchored while WM_MOUSEMOVE is swallowed)
         if f.canvas_pan && is_move {
             let pan_delta = self.state.lock().ok().and_then(|mut st| {
                 st.xbutton1_down_time.and_then(|_| {
                     let (dx, dy) = (pt.x - st.pan_start_pt.0, pt.y - st.pan_start_pt.1);
-                    (dx.abs() > 3 || dy.abs() > 3).then(|| {
+                    let threshold = if st.is_canvas_panning { 1 } else { 3 };
+                    (dx.abs() >= threshold || dy.abs() >= threshold).then(|| {
                         st.is_canvas_panning = true;
-                        st.pan_start_pt = (pt.x, pt.y);
                         (dx, dy)
                     })
                 })
             });
             if let Some((dx, dy)) = pan_delta {
                 unsafe {
-                    if dx.abs() > 2 {
+                    if dx != 0 {
                         mouse_event(MOUSEEVENTF_HWHEEL, 0, 0, -dx * 6, 0);
                     }
-                    if dy.abs() > 2 {
+                    if dy != 0 {
                         mouse_event(MOUSEEVENTF_WHEEL, 0, 0, dy * 6, 0);
                     }
                 }
@@ -1280,21 +1525,15 @@ impl MouseHookEngine {
         }
 
         // 4. Taskbar Hover Volume
-        if wparam == WM_MOUSEWHEEL && f.taskbar_vol {
+        if wparam == WM_MOUSEWHEEL && f.taskbar_vol && is_point_on_taskbar(pt) {
             unsafe {
-                let hwnd_under = WindowFromPoint(pt);
-                let mut cls_buf = [0u16; 64];
-                let len = GetClassNameW(hwnd_under, cls_buf.as_mut_ptr(), cls_buf.len() as i32) as usize;
-                let cname = String::from_utf16_lossy(&cls_buf[..len]);
-                if is_shell_window_class(&cname) || cname == "TrayNotifyWnd" {
-                    let vk = if wheel_delta(info) > 0 { VK_VOLUME_UP } else { VK_VOLUME_DOWN } as u8;
-                    for _ in 0..f.vol_step.clamp(1, 10) {
-                        keybd_event(vk, 0, 0, 0);
-                        keybd_event(vk, 0, KEYEVENTF_KEYUP, 0);
-                    }
-                    return true;
+                let vk = if wheel_delta(info) > 0 { VK_VOLUME_UP } else { VK_VOLUME_DOWN } as u8;
+                for _ in 0..f.vol_step.clamp(1, 10) {
+                    keybd_event(vk, 0, 0, 0);
+                    keybd_event(vk, 0, KEYEVENTF_KEYUP, 0);
                 }
             }
+            return true;
         }
 
         // 5. Middle Button (Device Switcher, Mic Mute, Teleport, Pin on Top)
@@ -1302,14 +1541,16 @@ impl MouseHookEngine {
             return true;
         }
 
-        // 6. Kinetic Smooth Scroll & Wheel Remap
+        // 6. Kinetic Smooth Scroll, Horizontal Wheel & Wheel Remap
         if wparam == WM_MOUSEWHEEL {
             let delta = wheel_delta(info) as i32;
             let key = if delta > 0 { "Wheel Up" } else { "Wheel Down" };
-            if let Some(w_act) = active_prof.as_ref().and_then(|p| p.buttons.get(key)) {
-                if is_active_action(w_act) {
-                    execute_action_async(w_act);
-                    return true;
+            if f.smart_remap {
+                if let Some(w_act) = active_prof.as_ref().and_then(|p| p.buttons.get(key)) {
+                    if is_active_action(w_act) {
+                        execute_action_async(w_act);
+                        return true;
+                    }
                 }
             }
             if f.smooth_enabled {
@@ -1317,6 +1558,18 @@ impl MouseHookEngine {
                 self.kinetic_scroll.add_delta(raw, f.smooth_free_spin, f.smooth_inertia);
                 return true;
             }
+            if f.smooth_reverse {
+                unsafe {
+                    mouse_event(MOUSEEVENTF_WHEEL, 0, 0, -delta, 0);
+                }
+                return true;
+            }
+        } else if wparam == WM_MOUSEHWHEEL && f.smooth_reverse {
+            let delta = wheel_delta(info) as i32;
+            unsafe {
+                mouse_event(MOUSEEVENTF_HWHEEL, 0, 0, -delta, 0);
+            }
+            return true;
         }
 
         // 7. Smart Button Remap (Button 4/5) + AI Ring + Left/Right remap
@@ -1329,18 +1582,20 @@ impl MouseHookEngine {
             WM_RBUTTONDOWN => Some("Right Button"),
             _ => None,
         };
-        if let Some(key) = lr_key {
-            if let Some(act) = active_prof.as_ref().and_then(|p| p.buttons.get(key)) {
-                if is_active_action(act) {
-                    execute_action_async(act);
-                    if let Ok(mut st) = self.state.lock() {
-                        if wparam == WM_LBUTTONDOWN {
-                            st.swallowed_lbutton = true;
-                        } else {
-                            st.swallowed_rbutton = true;
+        if f.smart_remap {
+            if let Some(key) = lr_key {
+                if let Some(act) = active_prof.as_ref().and_then(|p| p.buttons.get(key)) {
+                    if is_active_action(act) {
+                        execute_action_async(act);
+                        if let Ok(mut st) = self.state.lock() {
+                            if wparam == WM_LBUTTONDOWN {
+                                st.swallowed_lbutton = true;
+                            } else {
+                                st.swallowed_rbutton = true;
+                            }
                         }
+                        return true;
                     }
-                    return true;
                 }
             }
         }
@@ -1467,5 +1722,25 @@ mod tests {
         assert!(!st.mbutton_is_held);
         assert!(!st.is_canvas_panning);
         assert_eq!(st.mbutton_seq, prev_seq + 1);
+    }
+
+    #[test]
+    fn test_action_parser_edge_cases() {
+        assert_eq!(parse_action_vks("Test (1) (Ctrl+A)"), vec![0x11, b'A']);
+        assert_eq!(parse_action_vks("Ctrl++"), vec![0x11, 0xBB]);
+        assert_eq!(parse_action_vks("F13"), vec![0x7C]);
+
+        assert!(is_taskbar_class("Shell_TrayWnd"));
+        assert!(is_taskbar_class("Shell_SecondaryTrayWnd"));
+        assert!(!is_taskbar_class("Progman"));
+        assert!(!is_taskbar_class("WorkerW"));
+
+        let mut st = HookMutableState::default();
+        let t0 = Instant::now();
+        assert!(!st.detect_shake(100, 100, t0));
+        assert!(!st.detect_shake(145, 100, t0 + Duration::from_millis(20)));
+        assert!(!st.detect_shake(100, 100, t0 + Duration::from_millis(50)));
+        assert!(!st.detect_shake(145, 100, t0 + Duration::from_millis(80)));
+        assert!(st.detect_shake(100, 100, t0 + Duration::from_millis(110)));
     }
 }
