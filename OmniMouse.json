@@ -4,7 +4,7 @@
     "start_with_windows": true,
     "minimize_to_tray_on_close": true,
     "notify_on_device_switch": true,
-    "notify_on_profile_switch": true,
+    "notify_on_profile_switch": false,
     "auto_follow_profile_in_gui": true,
     "game_auto_bypass": true,
     "game_blacklist": [
@@ -19,9 +19,6 @@
   "modules": {
     "smart_remap": {
       "enabled": true,
-      "button4_action": "Ctrl+Z",
-      "button5_action": "Ctrl+Y",
-      "button4_hold_action": "Win+Shift+S",
       "hold_threshold_ms": 250
     },
     "smooth_scroll": {
@@ -93,15 +90,15 @@
       "process": "*",
       "description": "Pengaturan universal untuk semua aplikasi",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "** No Change (Passthrough) **",
-        "Button 5 (Side Up)": "** No Change (Passthrough) **",
         "Button 4 (Long Press)": "Clipboard History (Win+V)",
+        "Button 4 (Side Down)": "** No Change (Passthrough) **",
         "Button 5 (Long Press)": "Snipping Tool / Screenshot (Win+Shift+S)",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "** No Change (Passthrough) **",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -109,15 +106,15 @@
       "process": "Code.exe",
       "description": "Coding & Web Dev",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "Go to Definition (F12)",
-        "Button 4 (Side Down)": "Undo (CTRL+z)",
-        "Button 5 (Side Up)": "Format Document (SHIFT+ALT+f)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Undo (CTRL+z)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Format Document (SHIFT+ALT+f)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "Go to Definition (F12)",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -125,15 +122,15 @@
       "process": "chrome.exe",
       "description": "Web Browser & Research",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Reopen Closed Tab (CTRL+SHIFT+t)",
-        "Button 5 (Side Up)": "Close Tab (CTRL+w)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Reopen Closed Tab (CTRL+SHIFT+t)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Close Tab (CTRL+w)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -141,15 +138,15 @@
       "process": "msedge.exe",
       "description": "Web Browser",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "New Tab (CTRL+t)",
-        "Button 5 (Side Up)": "Close Tab (CTRL+w)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "New Tab (CTRL+t)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Close Tab (CTRL+w)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -157,15 +154,15 @@
       "process": "Postman.exe",
       "description": "API Testing",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Send Request (CTRL+ENTER)",
-        "Button 5 (Side Up)": "New Request Tab (CTRL+t)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Send Request (CTRL+ENTER)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "New Request Tab (CTRL+t)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -173,15 +170,15 @@
       "process": "powershell.exe",
       "description": "PowerShell Console",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "Enter",
-        "Button 4 (Side Down)": "Paste (CTRL+v)",
-        "Button 5 (Side Up)": "Cancel (CTRL+c)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Paste (CTRL+v)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Cancel (CTRL+c)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "Enter",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -189,15 +186,15 @@
       "process": "WindowsTerminal.exe",
       "description": "Windows Terminal",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "Enter",
-        "Button 4 (Side Down)": "Paste (CTRL+v)",
-        "Button 5 (Side Up)": "Cancel (CTRL+c)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Paste (CTRL+v)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Cancel (CTRL+c)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "Enter",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -205,15 +202,15 @@
       "process": "mintty.exe",
       "description": "Git Bash Shell",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Paste Unix (SHIFT+INS)",
-        "Button 5 (Side Up)": "Previous Command (UP)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Paste Unix (SHIFT+INS)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Previous Command (UP)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -221,15 +218,15 @@
       "process": "bash.exe",
       "description": "WSL Ubuntu Shell",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Paste Unix (SHIFT+INS)",
-        "Button 5 (Side Up)": "Previous Command (UP)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Paste Unix (SHIFT+INS)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Previous Command (UP)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -237,15 +234,15 @@
       "process": "EXCEL.EXE",
       "description": "Spreadsheet & Data",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Undo (CTRL+z)",
-        "Button 5 (Side Up)": "Repeat Action (F4)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Undo (CTRL+z)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Repeat Action (F4)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -253,15 +250,15 @@
       "process": "WINWORD.EXE",
       "description": "Document Drafting",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Copy (CTRL+c)",
-        "Button 5 (Side Up)": "Paste (CTRL+v)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Copy (CTRL+c)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Paste (CTRL+v)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -269,15 +266,15 @@
       "process": "POWERPNT.EXE",
       "description": "Presentation Slideshow",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "Black Screen Toggle (b)",
-        "Button 4 (Side Down)": "Previous Slide (PGUP)",
-        "Button 5 (Side Up)": "Start Slideshow (F5)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Previous Slide (PGUP)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Start Slideshow (F5)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "Black Screen Toggle (b)",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -285,15 +282,15 @@
       "process": "ONENOTE.EXE",
       "description": "Digital Notes",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "Screen Clip (WIN+SHIFT+s)",
-        "Button 4 (Side Down)": "Undo (CTRL+z)",
-        "Button 5 (Side Up)": "New Page (CTRL+n)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Undo (CTRL+z)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "New Page (CTRL+n)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "Screen Clip (WIN+SHIFT+s)",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -301,15 +298,15 @@
       "process": "OUTLOOK.EXE",
       "description": "Mail Client",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "Delete Mail (DEL)",
-        "Button 4 (Side Down)": "Reply (CTRL+r)",
-        "Button 5 (Side Up)": "Mark as Read (CTRL+q)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Reply (CTRL+r)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Mark as Read (CTRL+q)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "Delete Mail (DEL)",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -317,15 +314,15 @@
       "process": "Stockbit.exe",
       "description": "Stock Trading & Analytics",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Refresh Realtime Orderbook (F5)",
-        "Button 5 (Side Up)": "Fullscreen Chart (F11)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Refresh Realtime Orderbook (F5)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Fullscreen Chart (F11)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -333,15 +330,15 @@
       "process": "Discord.exe",
       "description": "Voice & Chat Community",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Toggle Mute Mic (CTRL+SHIFT+m)",
-        "Button 5 (Side Up)": "Toggle Deafen (CTRL+SHIFT+d)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Toggle Mute Mic (CTRL+SHIFT+m)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Toggle Deafen (CTRL+SHIFT+d)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -349,15 +346,15 @@
       "process": "Zoom.exe",
       "description": "Video Conferencing",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Toggle Audio Mute (ALT+a)",
-        "Button 5 (Side Up)": "Toggle Video Camera (ALT+v)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Toggle Audio Mute (ALT+a)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Toggle Video Camera (ALT+v)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -365,15 +362,15 @@
       "process": "obs64.exe",
       "description": "Streaming & Recording",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Start/Stop Recording (F9)",
-        "Button 5 (Side Up)": "Save Replay Buffer (F10)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Start/Stop Recording (F9)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Save Replay Buffer (F10)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -381,15 +378,15 @@
       "process": "HD-Player.exe",
       "description": "Android Emulator",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "Android Recent Apps (F2)",
-        "Button 4 (Side Down)": "Android Back (ESC)",
-        "Button 5 (Side Up)": "Android Home (HOME)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Android Back (ESC)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Android Home (HOME)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "Android Recent Apps (F2)",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -397,15 +394,15 @@
       "process": "localsend_app.exe",
       "description": "Cross-Device Transfer",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Refresh Devices (F5)",
-        "Button 5 (Side Up)": "Send File (ENTER)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Refresh Devices (F5)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Send File (ENTER)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -413,15 +410,15 @@
       "process": "7zFM.exe",
       "description": "Archive Manager",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Extract To (F5)",
-        "Button 5 (Side Up)": "Up Folder Level (BACKSPACE)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Extract To (F5)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Up Folder Level (BACKSPACE)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -429,15 +426,15 @@
       "process": "IDMan.exe",
       "description": "Internet Download Manager",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "Start Download (ENTER)",
-        "Button 5 (Side Up)": "Pause Download (SPACE)",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "Start Download (ENTER)",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "Pause Download (SPACE)",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -445,15 +442,15 @@
       "process": "PointBlank.exe",
       "description": "FPS Gaming (Direct Input)",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "** No Change (Passthrough) **",
-        "Button 5 (Side Up)": "** No Change (Passthrough) **",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "** No Change (Passthrough) **",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "** No Change (Passthrough) **",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     },
     {
@@ -461,15 +458,15 @@
       "process": "RobloxPlayerBeta.exe",
       "description": "Roblox Gaming",
       "buttons": {
-        "Left Button": "** No Change (Passthrough) **",
-        "Right Button": "** No Change (Passthrough) **",
-        "Middle Button": "** No Change (Passthrough) **",
-        "Button 4 (Side Down)": "** No Change (Passthrough) **",
-        "Button 5 (Side Up)": "** No Change (Passthrough) **",
         "Button 4 (Long Press)": "** No Change (Passthrough) **",
+        "Button 4 (Side Down)": "** No Change (Passthrough) **",
         "Button 5 (Long Press)": "** No Change (Passthrough) **",
-        "Wheel Up": "** No Change (Passthrough) **",
-        "Wheel Down": "** No Change (Passthrough) **"
+        "Button 5 (Side Up)": "** No Change (Passthrough) **",
+        "Left Button": "** No Change (Passthrough) **",
+        "Middle Button": "** No Change (Passthrough) **",
+        "Right Button": "** No Change (Passthrough) **",
+        "Wheel Down": "** No Change (Passthrough) **",
+        "Wheel Up": "** No Change (Passthrough) **"
       }
     }
   ]

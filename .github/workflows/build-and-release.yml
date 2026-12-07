@@ -1,0 +1,380 @@
+name: Build & Release Desktop Apps (Windows, macOS, Linux)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: "Tag Versi (contoh: v2.0.1 — kosongkan untuk versi otomatis)"
+        required: false
+        default: ""
+        type: string
+      release_notes:
+        description: "Keterangan Perbaikan Bug / Fitur Baru (Markdown opsional)"
+        required: false
+        default: ""
+        type: string
+      prerelease:
+        description: "Tandai sebagai Pre-release?"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ===========================================================================
+  # JOB 0: RESOLVE VERSION TAG & METADATA (OTOMATIS)
+  # ===========================================================================
+  prepare:
+    name: Resolve Release Version
+    runs-on: ubuntu-latest
+    outputs:
+      version_tag: ${{ steps.ver.outputs.version_tag }}
+      version_num: ${{ steps.ver.outputs.version_num }}
+      should_run: ${{ steps.ver.outputs.should_run }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine release version automatically
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref_type }}" == "branch" ]]; then
+            if git tag --points-at HEAD | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+              echo "Skipping branch push because HEAD already has a release tag."
+              exit 0
+            fi
+          fi
+
+          CARGO_VER=$(grep -m1 '^version' Cargo.toml | sed -E 's/version\s*=\s*"([^"]+)"/\1/')
+          LATEST_TAG=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            TAG="${{ github.ref_name }}"
+          elif [[ -n "${{ inputs.version_tag }}" ]]; then
+            TAG="${{ inputs.version_tag }}"
+          elif [[ -z "$LATEST_TAG" ]]; then
+            TAG="v${CARGO_VER}"
+          else
+            LATEST_NUM="${LATEST_TAG#v}"
+            HIGHEST=$(printf '%s\n%s\n' "$CARGO_VER" "$LATEST_NUM" | sort -V | tail -n 1)
+            if [[ "$HIGHEST" == "$CARGO_VER" && "$CARGO_VER" != "$LATEST_NUM" ]]; then
+              TAG="v${CARGO_VER}"
+            else
+              # Auto-increment patch version on every new push to main (e.g. v2.0.0 -> v2.0.1)
+              IFS='.' read -r MAJ MIN PAT <<< "$LATEST_NUM"
+              TAG="v${MAJ}.${MIN}.$((PAT + 1))"
+            fi
+          fi
+
+          if [[ "$TAG" != v* ]]; then
+            TAG="v${TAG}"
+          fi
+          NUM="${TAG#v}"
+          echo "should_run=true" >> "$GITHUB_OUTPUT"
+          echo "version_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version_num=${NUM}" >> "$GITHUB_OUTPUT"
+          echo "Resolved Release Tag: ${TAG} (Version: ${NUM})"
+
+  # ===========================================================================
+  # JOB 1: BUILD WINDOWS (PORTABLE .EXE + INNO SETUP INSTALLER)
+  # ===========================================================================
+  build-windows:
+    name: Build Windows (Portable + Setup Installer)
+    needs: prepare
+    if: needs.prepare.outputs.should_run == 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Rust unit tests
+        run: cargo test
+
+      - name: Build Windows Release Binary
+        run: cargo build --release
+
+      - name: Package Portable .exe & Inno Setup Installer
+        shell: pwsh
+        env:
+          VERSION_TAG: ${{ needs.prepare.outputs.version_tag }}
+        run: |
+          .\installers\windows\build_installer.ps1 -VersionTag $env:VERSION_TAG
+          Get-ChildItem dist-release
+
+      - name: Upload Windows Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: dist-release/*
+          if-no-files-found: error
+
+  # ===========================================================================
+  # JOB 2: BUILD MACOS (UNIVERSAL ARM64 + X64 .APP + .DMG INSTALLER)
+  # ===========================================================================
+  build-macos:
+    name: Build macOS (Universal .dmg Installer)
+    needs: prepare
+    if: needs.prepare.outputs.should_run == 'true'
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain (Apple Silicon + Intel)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Rust unit tests
+        run: cargo test
+
+      - name: Build macOS Apple Silicon (arm64)
+        run: cargo build --release --target aarch64-apple-darwin
+
+      - name: Build macOS Intel (x86_64)
+        run: cargo build --release --target x86_64-apple-darwin
+
+      - name: Package Universal .app & .dmg Installer
+        env:
+          VERSION_TAG: ${{ needs.prepare.outputs.version_tag }}
+        run: |
+          chmod +x installers/macos/package_dmg.sh
+          ./installers/macos/package_dmg.sh \
+            "$VERSION_TAG" \
+            "target/aarch64-apple-darwin/release/OmniMouse" \
+            "target/x86_64-apple-darwin/release/OmniMouse"
+          ls -lh dist-release/
+
+      - name: Upload macOS Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          path: dist-release/*
+          if-no-files-found: error
+
+  # ===========================================================================
+  # JOB 3: BUILD LINUX (.DEB INSTALLER + UNIVERSAL .TAR.GZ + INSTALL.SH)
+  # ===========================================================================
+  build-linux:
+    name: Build Linux (.deb + Universal .tar.gz)
+    needs: prepare
+    if: needs.prepare.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux GUI & packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libx11-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libgl1-mesa-dev \
+            dpkg-dev
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Rust unit tests
+        run: cargo test
+
+      - name: Build Linux Release Binary
+        run: cargo build --release
+
+      - name: Package .deb & Universal .tar.gz Installer
+        env:
+          VERSION_TAG: ${{ needs.prepare.outputs.version_tag }}
+        run: |
+          chmod +x installers/linux/package_linux.sh
+          ./installers/linux/package_linux.sh "$VERSION_TAG" "target/release/OmniMouse"
+          ls -lh dist-release/
+
+      - name: Upload Linux Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-release
+          path: dist-release/*
+          if-no-files-found: error
+
+  # ===========================================================================
+  # JOB 4: PUBLISH GITHUB RELEASE (SHA256SUMS + AUTO CHANGELOG + GUIDES)
+  # ===========================================================================
+  publish-release:
+    name: Publish GitHub Release (Windows, macOS, Linux)
+    needs: [prepare, build-windows, build-macos, build-linux]
+    if: needs.prepare.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full git history for changelog
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download all OS release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: downloaded-artifacts
+
+      - name: Collect release files & generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          find downloaded-artifacts -type f -exec mv {} release-assets/ \;
+          cd release-assets
+          rm -f SHA256SUMS.txt
+          sha256sum * > SHA256SUMS.txt
+          echo "=== Release Assets ==="
+          ls -lh
+          echo "=== SHA256SUMS.txt ==="
+          cat SHA256SUMS.txt
+
+      - name: Generate Release Changelog & Installation Guide
+        shell: bash
+        env:
+          VERSION_TAG: ${{ needs.prepare.outputs.version_tag }}
+          CUSTOM_NOTES: ${{ inputs.release_notes }}
+        run: |
+          PREV_TAG=$(git describe --tags --abbrev=0 "${VERSION_TAG}^" 2>/dev/null || git tag --sort=-v:refname | grep -v "^${VERSION_TAG}$" | head -n 1 || true)
+          if [[ -n "$PREV_TAG" ]]; then
+            RANGE="${PREV_TAG}..HEAD"
+          else
+            RANGE="-n 25"
+          fi
+
+          FEATS=$(git log $RANGE --pretty=format:"- %s (%h)" --grep="^feat" -i || true)
+          FIXES=$(git log $RANGE --pretty=format:"- %s (%h)" --grep="^fix" -i || true)
+          OTHERS=$(git log $RANGE --pretty=format:"- %s (%h)" --invert-grep --grep="^feat\|^fix" -i | head -n 15 || true)
+
+          WIN_SETUP="omnimouse-${VERSION_TAG}-windows-x64-setup.exe"
+          WIN_PORTABLE="omnimouse-${VERSION_TAG}-windows-x64-portable.exe"
+          MAC_DMG="omnimouse-${VERSION_TAG}-macos-universal.dmg"
+          LIN_DEB="omnimouse-${VERSION_TAG}-linux-x64.deb"
+          LIN_TAR="omnimouse-${VERSION_TAG}-linux-x64.tar.gz"
+
+          size_of() {
+            local f="release-assets/$1"
+            if [[ -f "$f" ]]; then
+              du -h "$f" | awk '{print $1}'
+            else
+              echo "-"
+            fi
+          }
+
+          sed 's/^          //' > release-notes.md <<EOF
+          # OmniMouse Studio ${VERSION_TAG} (100% Native Rust)
+
+          Rilis resmi lintas platform (**Windows**, **macOS**, dan **Linux**) yang dibangun 100% menggunakan Rust untuk performa ultra-ringan, latensi 0ms, dan konsumsi memori super hemat.
+
+          ## 📦 Berkas Rilis & Unduhan
+
+          | Platform | Berkas | Ukuran | Keterangan |
+          | :--- | :--- | :---: | :--- |
+          | 🪟 **Windows (Installer)** | \`${WIN_SETUP}\` | $(size_of "$WIN_SETUP") | Installer resmi (Start Menu, Desktop shortcut, Auto-Start, Uninstaller) |
+          | 🪟 **Windows (Portable)** | \`${WIN_PORTABLE}\` | $(size_of "$WIN_PORTABLE") | Biner tunggal portabel tanpa instalasi ($(size_of "$WIN_PORTABLE"), ~1 MB RAM) |
+          | 🍎 **macOS (Universal)** | \`${MAC_DMG}\` | $(size_of "$MAC_DMG") | Installer DMG Universal untuk Apple Silicon (M1–M4) & Intel |
+          | 🐧 **Linux (Debian/Ubuntu)** | \`${LIN_DEB}\` | $(size_of "$LIN_DEB") | Paket installer \`.deb\` resmi (\`apt install\`) |
+          | 🐧 **Linux (Universal)** | \`${LIN_TAR}\` | $(size_of "$LIN_TAR") | Arsip universal lengkap dengan \`install.sh\` & \`uninstall.sh\` |
+          | 🔒 **Checksum Integritas** | \`SHA256SUMS.txt\` | $(size_of "SHA256SUMS.txt") | Verifikasi keaslian SHA-256 seluruh berkas rilis |
+
+          EOF
+
+          if [[ -n "$CUSTOM_NOTES" ]]; then
+            {
+              echo "## 📝 Catatan Rilis"
+              echo ""
+              echo "$CUSTOM_NOTES"
+              echo ""
+            } >> release-notes.md
+          fi
+
+          sed 's/^          //' >> release-notes.md <<EOF
+          ## ✨ Perubahan & Perbaikan Otomatis
+
+          ### 🚀 Fitur Baru (Features)
+          ${FEATS:-"- Rilis native lintas platform OmniMouse Studio 100% Rust"}
+
+          ### 🐛 Perbaikan Bug (Bug Fixes)
+          ${FIXES:-"- Optimasi stabilitas, ukuran biner, dan efisiensi memori"}
+
+          ### 🔧 Pembaruan Lainnya
+          ${OTHERS:-"- Pemeliharaan rutin & CI/CD build otomatis"}
+
+          ---
+
+          ## 🛠️ Petunjuk Pemasangan
+
+          ### 🪟 Windows 10 / 11 (x64)
+          - **Installer (Direkomendasikan):** Unduh dan jalankan \`${WIN_SETUP}\`, lalu ikuti panduan pemasangan hingga selesai.
+          - **Portable:** Unduh \`${WIN_PORTABLE}\` dan langsung klik dua kali untuk menjalankannya tanpa instalasi.
+
+          ### 🍎 macOS (Apple Silicon & Intel)
+          1. Unduh dan buka \`${MAC_DMG}\`.
+          2. Tarik **OmniMouse Studio.app** ke folder **Applications**.
+          3. Jika muncul peringatan Gatekeeper karena aplikasi *unsigned*, jalankan sekali di Terminal:
+             \`\`\`bash
+             xattr -cr "/Applications/OmniMouse Studio.app"
+             \`\`\`
+
+          ### 🐧 Linux (x64)
+          - **Ubuntu / Debian / Mint / Pop!_OS:**
+            \`\`\`bash
+            sudo apt install ./${LIN_DEB}
+            \`\`\`
+          - **Arch / Fedora / openSUSE / Distro Lainnya:**
+            \`\`\`bash
+            tar -xzf ${LIN_TAR}
+            cd omnimouse-${VERSION_TAG}-linux-x64
+            ./install.sh
+            \`\`\`
+
+          ### 🔒 Verifikasi Integritas (SHA-256)
+          \`\`\`bash
+          sha256sum -c SHA256SUMS.txt
+          \`\`\`
+          EOF
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.version_tag }}
+          name: OmniMouse Studio ${{ needs.prepare.outputs.version_tag }}
+          body_path: release-notes.md
+          draft: false
+          prerelease: ${{ inputs.prerelease || false }}
+          make_latest: true
+          files: release-assets/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

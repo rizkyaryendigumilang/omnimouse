@@ -1,16 +1,15 @@
-# Python & Bytecode
-__pycache__/
-*.py[cod]
-*$py.class
-*.spec
+# Rust build artifacts
+/target/
 
-# PyInstaller Build artifacts
-build/
-dist/
+# Release staging & packaging artifacts
+/dist-release/
+/build-macos-stage/
+/build-linux-deb/
+/build-linux-tar/
+/downloaded-artifacts/
+/release-assets/
+release-notes.md
 
-# Logs & temp
+# Compiled executable & local logs
+OmniMouse.exe
 *.log
-scratch/
-.vscode/
-.idea/
-*.exe

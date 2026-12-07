@@ -1,31 +1,35 @@
 @echo off
 setlocal
 echo =======================================================
-echo Building OmniMouse Standalone Single-Binary (.exe)
+echo Building OmniMouse Studio (100%% Native Rust + Installer)
 echo =======================================================
 
 cd /d "%~dp0"
 
-set PYINSTALLER_PATH=C:\Users\rizky\AppData\Roaming\Python\Python314\Scripts\pyinstaller.exe
-
-if not exist "%PYINSTALLER_PATH%" (
-    echo pyinstaller not found at %PYINSTALLER_PATH%
+where cargo >nul 2>nul
+if errorlevel 1 (
+    echo cargo not found in PATH. Install Rust from https://rustup.rs
     exit /b 1
 )
 
-"%PYINSTALLER_PATH%" --onefile --noconsole --name "OmniMouse" --manifest "app.manifest" --clean main.py
+cargo build --release
+if errorlevel 1 (
+    echo Build failed. Check compiler output above.
+    exit /b 1
+)
 
-if exist "dist\OmniMouse.exe" (
-    copy /y "dist\OmniMouse.exe" "OmniMouse.exe"
+if exist "target\release\OmniMouse.exe" (
+    taskkill /F /IM OmniMouse.exe >nul 2>nul
+    copy /Y "target\release\OmniMouse.exe" "OmniMouse.exe" >nul
+    powershell -NoProfile -ExecutionPolicy Bypass -File "installers\windows\build_installer.ps1"
     echo.
     echo =======================================================
-    echo BUILD SUCCESS!
-    echo Standalone executable created at:
-    echo %~dp0OmniMouse.exe
+    echo BUILD SUCCESS! (100%% Native Rust + Windows Installer^)
+    echo Portable : %~dp0OmniMouse.exe
+    echo Installer: %~dp0dist-release\
     echo =======================================================
 ) else (
-    echo.
-    echo Build failed. Check errors above.
+    echo Build output missing.
     exit /b 1
 )
 
