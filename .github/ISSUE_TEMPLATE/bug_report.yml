@@ -1,0 +1,53 @@
+name: Bug Report
+description: Report a bug, crash, UI glitch, or KVM/hook issue in OmniMouse Studio
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thank you for reporting an issue! Please fill in the environment details below so we can reproduce and fix it quickly.
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows 11 (x64)
+        - Windows 10 (x64)
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux (X11)
+        - Linux (Wayland)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: OmniMouse Version
+      description: Release tag or commit hash (e.g. v2.0.1)
+      placeholder: v2.0.1
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open OmniMouse Studio -> ...
+        2. Enable / configure ...
+        3. Trigger ...
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy Check
+      options:
+        - label: I removed any personal IP addresses, pairing keys, or machine names before attaching screenshots or OmniMouse.json
+          required: true

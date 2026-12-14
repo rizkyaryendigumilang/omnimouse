@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Usage Guides & Testing Cheatsheet
+    url: https://github.com/rizkyaryendigumilang/omnimouse/blob/main/OmniMouse_Master_Cheatsheet_Complete.md
+    about: Step-by-step testing matrix, shortcuts, and troubleshooting guide
+  - name: Security Advisories
+    url: https://github.com/rizkyaryendigumilang/omnimouse/security
+    about: Report vulnerabilities or KVM network security issues privately

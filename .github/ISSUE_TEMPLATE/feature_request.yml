@@ -1,0 +1,26 @@
+name: Feature Request
+description: Suggest a new Superpower, profile preset, cursor model, or enhancement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Description
+      description: What problem does this solve or what capability would you like added?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Component / Area
+      options:
+        - Buttons & Profile Remapping
+        - Core Superpowers
+        - Scroll Physics
+        - Cross-Device KVM
+        - Game Bypass & Custom Cursor Overlay
+        - macOS / Linux Companion
+        - Installer / CI / Documentation
+    validations:
+      required: true

@@ -3,6 +3,11 @@ name = "OmniMouse"
 version = "2.0.0"
 edition = "2021"
 description = "OmniMouse Studio - 100% Native Rust Cross-Platform Mouse & KVM Engine"
+license = "MIT"
+repository = "https://github.com/rizkyaryendigumilang/omnimouse"
+readme = "README.md"
+keywords = ["mouse", "remap", "kvm", "rust", "desktop"]
+categories = ["hardware-support", "os::windows-apis"]
 
 [[bin]]
 name = "OmniMouse"

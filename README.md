@@ -1,171 +1,158 @@
-# OmniMouse Studio (100% Native Rust — Windows, macOS & Linux)
+<div align="center">
 
-Aplikasi utilitas mouse serba guna (*all-in-one native mouse engine*) yang menggabungkan kustomisasi per-aplikasi (**XMBC**), fisika guliran inersia, dan **Cross-Device KVM** lintas komputer dalam satu biner native Rust tanpa Python, Electron, atau WebView2.
+<img src="assets/omnimouse.png" alt="OmniMouse Studio Icon" width="76" />
 
-## Matriks Dukungan Platform
+# OmniMouse Studio
 
-| Kemampuan | Windows (`x64`) | macOS (`arm64`/`Universal`) | Linux (`x64`) |
-| :--- | :---: | :---: | :---: |
-| **Native UI Studio (`OmniMouse Studio`)** | Win32 + GDI+ (`< 3 MB` aktif, `< 1 MB` di tray) | `eframe`/OpenGL | `eframe`/OpenGL |
-| **Low-Level Mouse Hook (`WH_MOUSE_LL`), 24 Profil, Scroll Physics, Core Superpowers & Game Bypass** | **Penuh** | — *(edit & sinkron `OmniMouse.json` saja)* | — *(edit & sinkron `OmniMouse.json` saja)* |
-| **KVM Host (Kendali keluar ke PC target)** | **Penuh** (`NMOVE`/`WHEEL`/klik) | — | — |
-| **KVM Receiver (Menerima kendali masuk via TCP `15100`)** | **Penuh** (`SendInput` + X1/X2) | **Penuh** (`CoreGraphics` + Accessibility + X1/X2) | **Penuh** (`xdotool`/`ydotool` + X1/X2) |
-| **System Tray & OSD Mengambang** | **Penuh** | — | — |
+**100% Native Rust Cross-Platform Mouse Customization, Physics & Cross-Device KVM Engine**
+
+[![Build & Release](https://github.com/rizkyaryendigumilang/omnimouse/actions/workflows/build-and-release.yml/badge.svg)](https://github.com/rizkyaryendigumilang/omnimouse/actions/workflows/build-and-release.yml)
+[![Latest Release](https://img.shields.io/github/v/release/rizkyaryendigumilang/omnimouse?label=Release&color=0A84FF)](https://github.com/rizkyaryendigumilang/omnimouse/releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-222226)](#platform-support-matrix)
+[![License: MIT](https://img.shields.io/badge/License-MIT-30D158.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/Built%20with-Rust%202021-orange.svg)](https://www.rust-lang.org/)
+
+[English](README.md) · [Bahasa Indonesia](README.id.md) · [Master Testing & Cheatsheet](OmniMouse_Master_Cheatsheet_Complete.md) · [Download Latest Release](https://github.com/rizkyaryendigumilang/omnimouse/releases/latest)
+
+</div>
+
+OmniMouse Studio combines per-application button remapping (**XMBC-style 24 built-in profiles** + window-title matching), kinetic free-spin scroll physics, productivity superpowers, borderless game cursor overlays, and **3-Device TCP/UDP Cross-Device KVM** in a single native Rust binary — zero Python, Electron, or WebView2 overhead.
 
 ---
 
-## Tangkapan Layar (Screenshots)
+## Platform Support Matrix
 
-### 1. Buttons & Profile Remapping (24 Profil Aplikasi Otomatis)
+| Capability | Windows (`x64`) | macOS (`arm64` / Universal) | Linux (`x64`) |
+| :--- | :---: | :---: | :---: |
+| **Native Studio UI** | Win32 + GDI+ (`< 3 MB` active, `< 1 MB` in tray) | `eframe` / OpenGL | `eframe` / OpenGL |
+| **Low-Level Mouse Hook (`WH_MOUSE_LL`), 24 Profiles, Scroll Physics, Core Superpowers & Game Bypass** | **Full** | — *(syncs `OmniMouse.json`)* | — *(syncs `OmniMouse.json`)* |
+| **KVM Host (Outbound pointer routing)** | **Full** (`NMOVE` / clicks / `X1`/`X2` / wheel) | — | — |
+| **KVM Receiver (Inbound control via TCP `15100`)** | **Full** (`SendInput` + `X1`/`X2`) | **Full** (`CoreGraphics` + Accessibility) | **Full** (`xdotool` X11 / `ydotool` Wayland) |
+| **System Tray & Floating OSD** | **Full** | — | — |
+
+---
+
+## Screenshots
+
+### 1. Buttons & Profile Remapping (24 Auto-Adjust Profiles + Title Matching)
 ![Buttons & Profile Remapping](assets/screenshots/01-buttons-remap.png)
 
-### 2. Core Superpowers (12 Modul + Pengaturan Perilaku Umum)
+### 2. Core Superpowers (12 Modules + Behavior & Sensitivity Controls)
 ![Core Superpowers](assets/screenshots/02-core-superpowers.png)
 
-### 3. Scroll Physics & Dynamics (Inersia MagSpeed & Natural Scroll)
+### 3. Scroll Physics & Dynamics (Virtual MagSpeed & Natural Scroll)
 ![Scroll Physics & Dynamics](assets/screenshots/03-scroll-physics.png)
 
-### 4. Cross-Device Pointer Routing (3-Device KVM via Wi-Fi / LAN / Bluetooth PAN)
+### 4. Cross-Device Pointer Routing (3-Device KVM over Wi-Fi / LAN / Bluetooth PAN)
 ![Cross-Device Pointer Routing](assets/screenshots/04-cross-device-kvm.png)
 
-### 5. Competitive Game Passthrough (0% Input Lag Hook Bypass)
+### 5. Competitive Game Passthrough & Custom Cursor Overlay
 ![Competitive Game Passthrough](assets/screenshots/05-game-bypass.png)
 
 ---
 
-## Prasyarat (Prerequisites)
+## Installation
 
-- **Pengguna Akhir:**
-  - **Windows:** Windows 10 / 11 (x64). Untuk mengendalikan aplikasi Administrator (*elevated*), jalankan OmniMouse sebagai Administrator.
-  - **macOS:** macOS 12.0+ (`Apple Silicon` / `Intel`). Izinkan **Accessibility** di *System Settings → Privacy & Security* agar KVM receiver dapat menggerakkan kursor.
-  - **Linux:** Pasang `xdotool` (`sudo apt install xdotool`) untuk sesi X11/XWayland, atau `ydotool` untuk Wayland murni.
-- **Pengembang / Build Lokal:**
-  - Rust toolchain `1.75+` (`edition = "2021"`), `cargo --version`, dan `git --version`.
-  - **Windows Build & Installer:** `windres` (MinGW/GNU) atau Windows SDK `rc.exe` (MSVC), plus [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`ISCC.exe`) bila menjalankan `.\build.bat` atau `build_installer.ps1`.
-  - **Linux Build:** `pkg-config`, `libx11-dev`, `libxcb-*-dev`, `libxkbcommon-dev`, `libwayland-dev`, `libgl1-mesa-dev`, `dpkg-dev`.
-  - **macOS Build:** Xcode Command Line Tools (`lipo`, `sips`, `iconutil`, `codesign`, `hdiutil`).
+Download the latest installers and binaries from [**GitHub Releases (Latest)**](https://github.com/rizkyaryendigumilang/omnimouse/releases/latest).
 
----
+### Windows 10 / 11 (`x64`)
+1. **Installer (Recommended):** Download and run `omnimouse-v*-windows-x64-setup.exe`. Installs to `%LOCALAPPDATA%\OmniMouse` with Start Menu shortcuts, optional Desktop icon, optional Windows Auto-Start, and uninstaller.
+2. **Portable:** Download `omnimouse-v*-windows-x64-portable.exe` and run it directly from any writable folder (`OmniMouse.json` is saved next to the executable, or falls back to `%LOCALAPPDATA%\OmniMouse\OmniMouse.json`).
 
-## Panduan Pemasangan (Installation)
+> **Windows SmartScreen Notice:** Because release binaries are currently unsigned, Windows Defender SmartScreen may show *"Windows protected your PC"*. Click **More info → Run anyway** (and feel free to verify hashes against `SHA256SUMS.txt` or build from source below).
+>
+> **UIPI / Elevated Windows:** To remap input inside elevated Administrator windows (e.g. Task Manager), run `OmniMouse.exe` **as Administrator**. The sidebar automatically warns you (`⚠ Elevated App Focused`) whenever an elevated window blocks non-elevated injection.
 
-Unduh berkas rilis terbaru dari [**GitHub Releases**](https://github.com/rizkyaryendigumilang/omnimouse/releases) (contoh di bawah memakai `v2.0.0` sesuai tag rilis):
-
-### Windows 10 / 11 (x64) — 2 Skema
-1. **Skema Full Install (Direkomendasikan):**
-   - Unduh dan jalankan `omnimouse-v2.0.0-windows-x64-setup.exe`.
-   - Wizard pemasangan memasang aplikasi ke `%LOCALAPPDATA%\OmniMouse`, membuat shortcut **Start Menu**, serta opsi bawaan **Desktop Shortcut** dan **Auto-Start Windows** (plus **Uninstaller** resmi). `OmniMouse.json` bersih dibuat otomatis saat pertama kali dijalankan.
-2. **Skema Portable (Tanpa Instalasi):**
-   - Unduh `omnimouse-v2.0.0-windows-x64-portable.exe` (atau gunakan `OmniMouse.exe` hasil build lokal).
-   - Simpan di folder apa pun yang memiliki izin tulis lalu jalankan langsung; `OmniMouse.json` tersimpan di sebelah `.exe` (atau di `%LOCALAPPDATA%\OmniMouse\OmniMouse.json` jika folder tidak dapat ditulisi).
-
-### macOS
-1. Unduh dan buka `omnimouse-v2.0.0-macos-universal.dmg`.
-2. Tarik **OmniMouse Studio.app** ke folder **Applications**.
-3. Jika muncul peringatan Gatekeeper karena aplikasi *unsigned*, bersihkan atribut karantina lewat Terminal:
+### macOS (`Apple Silicon` & `Intel` Universal)
+1. Download and open `omnimouse-v*-macos-universal.dmg`.
+2. Drag **OmniMouse Studio.app** to **Applications**.
+3. Clear Gatekeeper quarantine for unsigned builds:
    ```bash
    xattr -cr "/Applications/OmniMouse Studio.app"
    ```
+4. Grant **Accessibility** permission in *System Settings → Privacy & Security* so the KVM receiver can move and click the cursor.
 
-### Linux (x64)
-- **Ubuntu / Debian / Mint / Pop!_OS:**
+### Linux (`x64`)
+- **Debian / Ubuntu / Mint / Pop!_OS:**
   ```bash
-  VERSION=v2.0.0
-  sudo apt install ./omnimouse-${VERSION}-linux-x64.deb
+  sudo apt install ./omnimouse-v*-linux-x64.deb
   ```
-- **Distro Lainnya (Arsip Universal):**
+- **Universal Tarball (Arch / Fedora / openSUSE / others):**
   ```bash
-  VERSION=v2.0.0
-  tar -xzf omnimouse-${VERSION}-linux-x64.tar.gz
-  cd omnimouse-${VERSION}-linux-x64
+  tar -xzf omnimouse-v*-linux-x64.tar.gz
+  cd omnimouse-v*-linux-x64
   ./install.sh
   ```
-  `install.sh` memasang biner ke `~/.local/bin/omnimouse` (pastikan `~/.local/bin` ada di `$PATH`). Untuk menghapus instalasi tarball, jalankan `./uninstall.sh` (atau `sudo apt remove omnimouse` untuk paket `.deb`).
+  Installs to `~/.local/bin/omnimouse` (ensure `~/.local/bin` is in `$PATH`). Also install `xdotool` (X11/XWayland) or `ydotool` (Wayland) for incoming KVM control.
 
-### Verifikasi Integritas Berkas (SHA-256)
-- **Windows (PowerShell):**
-  ```powershell
-  Get-FileHash .\omnimouse-v2.0.0-windows-x64-setup.exe -Algorithm SHA256
-  ```
-- **Linux:**
-  ```bash
-  sha256sum -c --ignore-missing SHA256SUMS.txt
-  ```
-- **macOS:**
-  ```bash
-  shasum -a 256 -c --ignore-missing SHA256SUMS.txt
-  ```
+### Verify Checksums (`SHA-256`)
+```powershell
+# Windows (PowerShell)
+Get-FileHash .\omnimouse-v*-windows-x64-setup.exe -Algorithm SHA256
+```
+```bash
+# macOS / Linux
+shasum -a 256 -c --ignore-missing SHA256SUMS.txt || sha256sum -c --ignore-missing SHA256SUMS.txt
+```
 
 ---
 
-## Tutorial Penggunaan Fitur (Windows Runtime)
+## Feature Guide (Windows Runtime)
 
-### 1. Remapping Tombol & 24 Profil Otomatis (`Buttons & Remap`)
-1. Pilih profil aplikasi pada dropdown atau aktifkan **`⚡ Auto-Follow`** agar UI mengikuti jendela aktif. Klik **`Edit`** untuk mengubah nama/target profil (mendukung nama proses seperti `code` maupun pencocokan judul jendela seperti `title:Figma`), **`+ New Profile`** untuk membuat baru, atau **`Reset Defaults`** untuk mengembalikan pengaturan pabrik.
-2. Atur aksi tiap tombol (`Tap` maupun `Button 4/5 (Long Press)` dengan ambang default `250 ms`), atau pilih **`Custom Keystroke...`** untuk kombinasi tombol sendiri (mis. `Ctrl+Shift+K`, `Ctrl+=`) dengan validasi kombinasi otomatis.
-3. Klik **`Apply Changes`** untuk menyimpan ke `OmniMouse.json`.
-- **Catatan Game Bypass:** Jika nama proses masuk daftar `Game Bypass` dan toggle **Automatic Game Bypass** aktif, seluruh remap dan efek dilewati otomatis (`0%` overhead).
-- **Catatan UIPI Windows:** Jika aplikasi fokus berjalan sebagai Administrator sedangkan OmniMouse berjalan sebagai user biasa, sidebar akan menampilkan lencana peringatan **`⚠ Elevated App Focused`** (jalankan OmniMouse *Run as Administrator* agar hook menjangkau jendela tersebut).
+### 1. Buttons & 24 Application Profiles (`Buttons & Remap`)
+- Toggle **`⚡ Auto-Follow`** so the studio highlights the active foreground app profile automatically.
+- Click **`Edit`** to rename a profile or target either an executable (`Code.exe`) or window title (`title:Figma`), **`+ New Profile`** to add one, or **`Reset Defaults`** to restore factory configuration.
+- Supports both standard clicks and **Button 4/5 Long Press** (`250 ms` default), plus **`Custom Keystroke...`** with instant key-combo validation (e.g., `Ctrl+Shift+K`, `Alt+F4`).
+- Click **`Apply Changes`** to save immediately to `OmniMouse.json`.
 
-### 2. Core Superpowers (12 Modul + Pengaturan Perilaku)
+### 2. Core Superpowers (12 Modules + Sensitivity Controls)
 
-| Fitur | Tombol Pemicu (*Trigger*) | Cara Kerja |
+| Feature | Trigger | Behavior |
 | :--- | :--- | :--- |
-| **Smart Button Remapping** | Semua tombol terpetakan | Mengaktifkan profil per-aplikasi dan *dual-action hold* pada `Button 4/5`. |
-| **Kinetic Smooth Scrolling** | Putar roda scroll | Guliran halus ber-inersia (`MagSpeed Free-Spin` aktif saat hentakan cepat); menghemat CPU dengan thread idle 0 wakeup. |
-| **Anywhere Window Drag & Resize** | Tahan `Alt` + Klik Kiri / Kanan | Seret atau ubah ukuran jendela dari titik mana saja (kecuali Taskbar/Desktop). *Resize* dapat diaktifkan/dimatikan terpisah di bagian **General Behavior & Sensitivity**. |
-| **360° Drag Canvas Pan** | Tahan `Button 4` + Geser (`>= 6 px`) | Panning 360° (horizontal + vertikal) tanpa menggeser kursor OS; tetap aktif walau Smart Remap mati. |
-| **Taskbar Hover Volume** | Scroll di atas Taskbar | Mengatur volume sistem saat kursor berada di taskbar (langkah volume `1x–10x` dapat diatur di tab **Core Superpowers**). |
-| **Title Bar Pin Always-on-Top** | Klik Tengah pada Title Bar (`< 350 ms`) | Mengunci/melepas status *Always on Top* jendela. |
-| **Universal Meeting Mic Mute** | `Shift` + Klik Tengah | Mengirim `WM_APPCOMMAND` mic toggle global disertai toast `MICROPHONE MUTED` / `MICROPHONE LIVE`. |
-| **Multi-Monitor Cursor Teleport** | `Ctrl` + Klik Tengah | Memindahkan kursor ke titik tengah monitor berikutnya. |
-| **3-Device Screen Switcher (KVM)** | Tahan Klik Tengah (`> hold_threshold_ms`, default `260 ms`) | Membuka kapsul OSD **3-Device Switcher**. Putar scroll memilih Target 1–3, lalu lepas tombol. |
-| **Logi AI Action Ring** | Klik 2x cepat `Button 5` | Memunculkan palet cepat (*Summarize Text*, *Polish & Rephrase*, *Instant Translate*, *Explain Code Logic*), menyalin teks terpilih via `Ctrl+C`, dan langsung menempelkan awalan prompt sesuai mode yang dipilih ke clipboard. |
-| **Profile Switch Toast Notification** | Pindah antar-aplikasi | Menampilkan toast HUD saat profil otomatis berganti. |
-| **Shake-to-Find Cursor Spotlight** | Goyang mouse cepat kiri-kanan | Menampilkan cincin sorot *click-through* selama `850 ms` di sekitar kursor (sensitivitas `30–200 px`, default `80 px`). |
+| **Smart Button Remapping** | Mapped mouse buttons | Per-app profiles + `Button 4/5` Long-Press actions via atomic `SendInput`. |
+| **Kinetic Smooth Scrolling** | Scroll wheel | Smooth momentum glide (`2.4x` boost on fast flicks); zero CPU wakeup when idle. |
+| **Anywhere Window Drag & Resize** | Hold `Alt` + Left / Right Click | Drag or resize any standard window from anywhere inside it. |
+| **360° Drag Canvas Pan** | Hold `Button 4` + Drag (`>= 6 px`) | Horizontal + vertical canvas panning without moving the OS cursor. |
+| **Taskbar Hover Volume** | Scroll over Windows Taskbar | Adjusts system volume (`1x–10x` step configurable in UI). |
+| **Title Bar Pin Always-on-Top** | Middle-click window title bar | Pins or unpins a window as *Always on Top*. |
+| **Universal Meeting Mic Mute** | `Shift` + Middle Click | Broadcasts global `WM_APPCOMMAND` mic mute with HUD toast feedback. |
+| **Multi-Monitor Cursor Teleport** | `Ctrl` + Middle Click | Warps the cursor to the center of the next connected display. |
+| **3-Device Screen Switcher (KVM)** | Hold Middle Click (`> 260 ms`) | Opens the floating 3-device KVM capsule; scroll to pick Target 1–3 and release. |
+| **Logi AI Action Ring** | Double-click `Button 5` | Opens quick AI prompt palette (*Summarize*, *Polish*, *Translate*, *Explain Code*), copies selection via `Ctrl+C`, and prepends the selected prompt template to your clipboard. |
+| **Profile Switch Toast Notification** | Switching apps | Shows a brief HUD banner when active app profiles change. |
+| **Shake-to-Find Cursor Spotlight** | Rapid back-and-forth shake | Renders an `850 ms` click-through spotlight ring around the cursor (`30–200 px` configurable threshold). |
 
-Pada kartu **General Behavior & Sensitivity** di tab **Core Superpowers**, Anda juga dapat mengatur **Start with Windows**, **Minimize to System Tray on Close**, **KVM Device Switch Toast**, **Anywhere Window Resize**, **Automatic Game Bypass**, **Side Button Long-Press Hold Threshold (`100–1500 ms`)**, **Taskbar Volume Step (`1x–10x`)**, dan **Shake-to-Find Trigger Threshold (`30–200 px`)**.
+### 3. Cross-Device KVM (`Cross-Device KVM`)
+Routes normalized pointer coordinates (`NMOVE`), clicks (`L/M/R/X1/X2`), and scroll events over TCP (with automatic release of held buttons on disconnect/target switch; keyboard input is not forwarded).
+1. Ensure **3-Device Screen Switcher (KVM)** is enabled on all machines (defaults to **TCP `15100`** and **UDP Discovery `15101`**).
+2. Set the same **KVM Pairing Key (Optional)** across devices—or leave blank so only listed Target IPs are authorized.
+3. Click **`🔍 Auto-Detect Devices`** (supports Wi-Fi, LAN, and direct **Bluetooth PAN** via `ncpa.cpl`) or enter Target IPs manually and test with **`⚡ Ping`**.
+4. Click **`Save Devices Configuration`**.
 
-### 3. Scroll Physics (`Scroll Physics`)
-- Aktifkan **Virtual MagSpeed Free-Spin** untuk akselerasi flick cepat (`2.4x`), **Natural Scroll Direction (macOS)** untuk membalik arah scroll vertikal/horizontal tanpa mengubah Registry, dan atur **Momentum Decay (`0.70` – `0.96`)**.
+### 4. Competitive Game Bypass & Custom Cursor Overlay (`Game Bypass`)
+1. Add game executables (one per line, e.g., `valorant.exe`, `cs2.exe`, `pointblank.exe`) and click **`Save Blacklist`**.
+2. Enable **Custom Game Cursor Overlay** to draw a zero-hook-delay, 32-bit alpha per-pixel layered cursor/crosshair above **Borderless Windowed / Windowed** games (**8 models**, custom colors, `26–52 px` sizes, *Follow Cursor* or *Center Screen Crosshair*).
 
-### 4. Tutorial Setup Cross-Device KVM (`Cross-Device KVM`)
-KVM meneruskan pergerakan kursor (`NMOVE` ternormalisasi lintas resolusi), klik kiri/tengah/kanan/`X1`/`X2`, roda scroll, serta otomatis melepas tombol tertahan saat terputus atau berpindah target (input keyboard tidak diteruskan).
-1. Pastikan toggle **3-Device Screen Switcher (KVM)** aktif di kedua/ketiga komputer (secara default mendengarkan di **TCP `15100`** / port Target 1 dan **UDP Discovery `15101`**).
-2. Untuk keamanan jaringan lokal, isi **KVM Pairing Key (Optional)** yang sama di semua komputer—atau biarkan kosong dan pastikan IP PC pengendali juga terdaftar di slot Target PC penerima.
-3. Di tab **Cross-Device KVM**, klik **`🔍 Auto-Detect Devices`** — atau isi **Name**, **IP**, dan **Port** Target 1–3 secara manual lalu uji dengan **`⚡ Ping`**.
-4. Klik **`Save Devices Configuration`**.
-5. Tahan **Klik Tengah** (`> 260 ms`) → putar scroll memilih target → lepas tombol untuk memindahkan kendali.
-
-**Bluetooth PAN (Tanpa Router Wi-Fi):**
-1. Pasangkan (*pair*) kedua laptop melalui Bluetooth Settings.
-2. Buka `Win + R` → ketik `ncpa.cpl` → klik kanan **Bluetooth Network Connection** → **View Bluetooth Network Devices** → klik kanan perangkat tujuan → **Connect using > Direct connection (PAN)**.
-3. Klik **`🔍 Auto-Detect Devices`** di OmniMouse untuk mendeteksi IP PAN secara otomatis.
-
-### 5. Mode Game Kompetitif & Custom Cursor Overlay (`Game Bypass`)
-1. Tambahkan nama file `.exe` game (satu per baris, mis. `pointblank.exe`, `valorant.exe`, `cs2.exe`) di tab **Game Bypass** dan klik **`Save Blacklist`**.
-2. Aktifkan **Enable Custom Game Cursor Overlay** untuk merender kursor/reticle transparan (*32-bit layered alpha overlay*, `0%` delay hook) saat mode **Blacklisted Games Only** atau **Always On (All Apps)**. Anda bisa memilih posisi (*Follow Mouse Cursor* / *Center Screen Crosshair*), 8 preset model kursor/reticle, warna kontras tinggi, dan ukuran (`26 px` – `52 px`).
-   *(Catatan: kompatibel untuk mode Borderless Windowed / Windowed game).*
+See [OmniMouse_Master_Cheatsheet_Complete.md](OmniMouse_Master_Cheatsheet_Complete.md) for the complete 12-item test matrix.
 
 ---
 
-## Kompilasi & Pembuatan Installer Lokal
+## Building from Source
 
 ```powershell
-# 1. Jalankan seluruh unit test Rust
+# Run unit tests
 cargo test
 
-# 2. Build biner portabel Windows saja (tanpa memerlukan Inno Setup 6)
+# Portable Windows binary
 cargo build --release
 # Output: target\release\OmniMouse.exe
 
-# 3. Build biner + bunuh instance lama + kemas Installer Windows & SHA256SUMS.txt (membutuhkan Inno Setup 6)
+# Windows release + Inno Setup 6 installer + SHA256SUMS.txt
 .\build.bat
 ```
 
-Untuk build lokal **macOS** dan **Linux**:
 ```bash
-# macOS (Single arch atau Universal setelah target arm64 + x86_64 dibuild)
+# macOS Universal / Single-Arch DMG
 ./installers/macos/package_dmg.sh v2.0.0 target/aarch64-apple-darwin/release/OmniMouse
 
 # Linux (.deb + .tar.gz)
@@ -175,58 +162,8 @@ cargo build --release
 
 ---
 
-## Cara Kerja Rilis Otomatis (GitHub Releases)
+## Automated Releases & Security
 
-Pipeline CI ([build-and-release.yml](file:///c:/Users/rizky/Documents/Dev/Omnimouse/.github/workflows/build-and-release.yml)) menjalankan `cargo test`, membangun installer Windows/macOS/Linux, menghasilkan `SHA256SUMS.txt` tanpa BOM, dan menerbitkan rilis:
-1. **Cara 1 — Skrip Lokal (`.\release.ps1`):**
-   ```powershell
-   .\release.ps1 patch   # contoh: v2.0.0 -> v2.0.1
-   .\release.ps1 minor   # contoh: v2.0.0 -> v2.1.0
-   .\release.ps1 major   # contoh: v2.0.0 -> v3.0.0
-   .\release.ps1 v2.1.0  # versi eksplisit
-   ```
-   Memvalidasi working tree bersih, non-detached `HEAD`, remote `origin`, dan sinkronisasi branch, lalu memperbarui `Cargo.toml` + `Cargo.lock`, membuat commit + annotated tag, dan `git push origin <branch> --follow-tags`.
-2. **Cara 2 — Manual di GitHub Actions:** Buka **Actions → Build & Release Desktop Apps → Run workflow** untuk mengisi Tag Versi opsional, Catatan Rilis kustom, dan opsi `prerelease`.
-3. **Cara 3 — Otomatis saat Push ke `main`:** Setiap commit push biasa ke `main` (yang belum memiliki tag `v*` pada `HEAD`) otomatis menaikkan patch dari tag semver tertinggi dan menerbitkan GitHub Release baru.
-
----
-
-## Pemecahan Masalah (Troubleshooting)
-
-| Gejala / Pesan Error | Penyebab Kemungkinan | Solusi |
-| :--- | :--- | :--- |
-| `Inno Setup 6 (ISCC.exe) not found` saat menjalankan `.\build.bat` | `build.bat` memanggil `build_installer.ps1`, namun Inno Setup 6 belum terpasang | Pasang Inno Setup 6, atau jalankan `cargo build --release` jika hanya butuh `OmniMouse.exe` portabel |
-| `windres failed` / `rc.exe not found` saat kompilasi | Resource compiler MinGW (`windres`) atau Windows SDK `rc.exe` tidak tersedia di `PATH` | Pasang `mingw-w64` (`windres`) atau Windows 10/11 SDK agar ikon & manifest ikut tertanam |
-| Hook / remap tidak berfungsi saat fokus ke jendela Administrator (mis. Task Manager / installer) | Pembatasan UIPI Windows mencegah hook non-elevated menyuntikkan input ke proses elevated | Jalankan `OmniMouse.exe` sebagai Administrator bila ingin hook bekerja di jendela elevated |
-| `⚡ Ping` atau `🔍 Auto-Detect` gagal padahal satu Wi-Fi/LAN | Profil jaringan Windows masih **Public** atau TCP `15100` / UDP `15101` diblokir Firewall | Ubah jaringan ke **Private** dan izinkan port TCP `15100` & UDP `15101` di Windows Defender Firewall |
-| Indikator KVM bertuliskan `● Port 15100 Busy` | Ada instance OmniMouse lain atau proses lain yang memakai TCP port `15100` | Tutup instance ganda lewat System Tray → **Quit** lalu buka kembali OmniMouse Studio |
-| Kontrol kursor KVM tidak bergerak di Linux / macOS | `xdotool` belum terpasang (Linux X11), Wayland membatasi injeksi, atau izin Accessibility macOS belum aktif | Pasang `xdotool`/`ydotool` di Linux, atau centang OmniMouse di *Privacy & Security → Accessibility* di macOS |
-| `release.ps1` menolak berjalan (`Working tree belum bersih` / `Remote 'origin' belum diatur`) | Masih ada perubahan belum di-commit atau remote GitHub belum disambungkan | Jalankan `git status -s`, commit perubahan Anda, dan pastikan `git remote -v` mengarah ke `origin` |
-
----
-
-## Struktur Direktori Proyek
-
-```text
-Omnimouse/
-├── .github/workflows/build-and-release.yml  # Pipeline CI/CD 3-OS & GitHub Releases otomatis
-├── assets/                                  # Ikon (.ico/.png), app.manifest (Per-Monitor V2), screenshots
-├── docs/superpowers/                        # Spesifikasi & catatan rencana historis GitHub Releases
-├── installers/                              # Skrip installer Windows (.iss/.ps1), macOS (.dmg), Linux (.deb/.tar.gz)
-├── src/
-│   ├── main.rs                              # Entry point lintas OS (dispatch platform::current::run)
-│   ├── core/
-│   │   ├── config.rs                        # 24 profil, skema AppConfig, save atomik + .bak recovery, autostart per OS
-│   │   └── network_kvm.rs                   # TCP KVM (port dinamis) + async channel + UDP Discovery 15101
-│   └── platform/
-│       ├── unix_gui.rs                      # UI Sequoia Solid Dark (eframe) & sinkron config untuk macOS/Linux
-│       ├── windows/                         # Win32 + GDI+ GUI, WH_MOUSE_LL hook, OSD, System Tray
-│       ├── macos/                           # CoreGraphics CGEvent KVM receiver + drag/scroll/display scaling
-│       └── linux/                           # Linux xdotool/ydotool KVM receiver
-├── AGENTS.md                                # Konvensi singkat workspace untuk AI coding agents
-├── build.rs                                 # Link gdiplus/dwmapi/psapi + embed ikon & app.manifest Windows
-├── build.bat                                # Helper build Release + Installer Windows (butuh Inno Setup 6)
-├── release.ps1                              # CLI bump versi Cargo.toml/Cargo.lock + tag anotasi + push
-├── Cargo.toml
-└── OmniMouse.json                           # Contoh konfigurasi lengkap (skema v2.0.0)
-```
+- **Automated CI Releases:** Pushing to `main` (without an existing `v*` tag on `HEAD`) triggers [build-and-release.yml](.github/workflows/build-and-release.yml) to test, build all 3 platforms, generate `SHA256SUMS.txt`, and publish a GitHub Release. Run `.\release.ps1 [patch|minor|major|vX.Y.Z]` for explicit version tags.
+- **Anti-Cheat & Privacy:** OmniMouse uses only documented user-mode APIs (`WH_MOUSE_LL` + `SendInput` — **no** `WH_KEYBOARD_LL`, **no** kernel drivers). See [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for details.
+- **License:** Distributed under the [MIT License](LICENSE).

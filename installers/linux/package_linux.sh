@@ -36,6 +36,7 @@ fi
 
 cp README.md "$DEB_STAGE/usr/share/doc/omnimouse/README.md" || true
 cp OmniMouse_Master_Cheatsheet_Complete.md "$DEB_STAGE/usr/share/doc/omnimouse/" || true
+cp LICENSE "$DEB_STAGE/usr/share/doc/omnimouse/LICENSE" || true
 
 cat > "$DEB_STAGE/usr/share/applications/omnimouse.desktop" <<'EOF'
 [Desktop Entry]
@@ -82,6 +83,7 @@ if [[ -f "assets/omnimouse.png" ]]; then
   cp "assets/omnimouse.png" "$TAR_STAGE/omnimouse.png"
 fi
 cp README.md "$TAR_STAGE/README.md" || true
+cp LICENSE "$TAR_STAGE/LICENSE" || true
 
 cat > "$TAR_STAGE/install.sh" <<'EOF'
 #!/usr/bin/env bash

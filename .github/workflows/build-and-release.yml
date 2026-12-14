@@ -108,6 +108,13 @@ jobs:
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
 
+      - name: Sync Cargo.toml version to release tag
+        shell: pwsh
+        env:
+          VERSION_NUM: ${{ needs.prepare.outputs.version_num }}
+        run: |
+          (Get-Content Cargo.toml -Raw) -replace '(?m)^version = ".*"', "version = `"$env:VERSION_NUM`"" | Set-Content Cargo.toml -NoNewline
+
       - name: Run Rust unit tests
         run: cargo test
 
@@ -148,6 +155,11 @@ jobs:
 
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
+
+      - name: Sync Cargo.toml version to release tag
+        env:
+          VERSION_NUM: ${{ needs.prepare.outputs.version_num }}
+        run: perl -i -pe 's/^version = ".*"/version = "$ENV{VERSION_NUM}"/' Cargo.toml
 
       - name: Run Rust unit tests
         run: cargo test
@@ -207,6 +219,11 @@ jobs:
 
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
+
+      - name: Sync Cargo.toml version to release tag
+        env:
+          VERSION_NUM: ${{ needs.prepare.outputs.version_num }}
+        run: perl -i -pe 's/^version = ".*"/version = "$ENV{VERSION_NUM}"/' Cargo.toml
 
       - name: Run Rust unit tests
         run: cargo test
@@ -300,24 +317,26 @@ jobs:
           sed 's/^          //' > release-notes.md <<EOF
           # OmniMouse Studio ${VERSION_TAG} (100% Native Rust)
 
-          Rilis resmi lintas platform (**Windows**, **macOS**, dan **Linux**) yang dibangun 100% menggunakan Rust untuk performa ultra-ringan, latensi 0ms, dan konsumsi memori super hemat.
+          Cross-platform native Rust release for **Windows**, **macOS**, and **Linux** — zero-latency mouse engine, 24 auto-adjust profiles, kinetic smooth scroll, Game Bypass Cursor Overlay, and 3-Device KVM.
 
-          ## 📦 Berkas Rilis & Unduhan
+          📖 [README (EN)](https://github.com/rizkyaryendigumilang/omnimouse/blob/main/README.md) · [README (ID)](https://github.com/rizkyaryendigumilang/omnimouse/blob/main/README.id.md) · [Testing & Cheatsheet](https://github.com/rizkyaryendigumilang/omnimouse/blob/main/OmniMouse_Master_Cheatsheet_Complete.md) · [MIT License](https://github.com/rizkyaryendigumilang/omnimouse/blob/main/LICENSE)
 
-          | Platform | Berkas | Ukuran | Keterangan |
+          ## 📦 Downloads
+
+          | Platform | Asset | Size | Notes |
           | :--- | :--- | :---: | :--- |
-          | 🪟 **Windows (Installer)** | \`${WIN_SETUP}\` | $(size_of "$WIN_SETUP") | Installer resmi (Start Menu, Desktop shortcut, Auto-Start, Uninstaller) |
-          | 🪟 **Windows (Portable)** | \`${WIN_PORTABLE}\` | $(size_of "$WIN_PORTABLE") | Biner tunggal portabel tanpa instalasi ($(size_of "$WIN_PORTABLE"), ~1 MB RAM) |
-          | 🍎 **macOS (Universal)** | \`${MAC_DMG}\` | $(size_of "$MAC_DMG") | Installer DMG Universal untuk Apple Silicon (M1–M4) & Intel |
-          | 🐧 **Linux (Debian/Ubuntu)** | \`${LIN_DEB}\` | $(size_of "$LIN_DEB") | Paket installer \`.deb\` resmi (\`apt install\`) |
-          | 🐧 **Linux (Universal)** | \`${LIN_TAR}\` | $(size_of "$LIN_TAR") | Arsip universal lengkap dengan \`install.sh\` & \`uninstall.sh\` |
-          | 🔒 **Checksum Integritas** | \`SHA256SUMS.txt\` | $(size_of "SHA256SUMS.txt") | Verifikasi keaslian SHA-256 seluruh berkas rilis |
+          | 🪟 **Windows (Installer)** | \`${WIN_SETUP}\` | $(size_of "$WIN_SETUP") | Inno Setup installer (Start Menu, optional Desktop shortcut & Auto-Start, Uninstaller) |
+          | 🪟 **Windows (Portable)** | \`${WIN_PORTABLE}\` | $(size_of "$WIN_PORTABLE") | Single standalone executable (no installer required) |
+          | 🍎 **macOS (Universal)** | \`${MAC_DMG}\` | $(size_of "$MAC_DMG") | Universal DMG for Apple Silicon (M1–M4) & Intel |
+          | 🐧 **Linux (Debian/Ubuntu)** | \`${LIN_DEB}\` | $(size_of "$LIN_DEB") | Debian/Ubuntu \`.deb\` package (\`apt install\`) |
+          | 🐧 **Linux (Universal)** | \`${LIN_TAR}\` | $(size_of "$LIN_TAR") | Portable archive with \`install.sh\` & \`uninstall.sh\` |
+          | 🔒 **Checksums** | \`SHA256SUMS.txt\` | $(size_of "SHA256SUMS.txt") | SHA-256 checksums for all release artifacts |
 
           EOF
 
           if [[ -n "$CUSTOM_NOTES" ]]; then
             {
-              echo "## 📝 Catatan Rilis"
+              echo "## 📝 Release Notes"
               echo ""
               echo "$CUSTOM_NOTES"
               echo ""
@@ -325,46 +344,49 @@ jobs:
           fi
 
           sed 's/^          //' >> release-notes.md <<EOF
-          ## ✨ Perubahan & Perbaikan Otomatis
+          ## ✨ What's Changed
 
-          ### 🚀 Fitur Baru (Features)
-          ${FEATS:-"- Rilis native lintas platform OmniMouse Studio 100% Rust"}
+          ### 🚀 Features
+          ${FEATS:-"- Cross-platform 100% native Rust release of OmniMouse Studio"}
 
-          ### 🐛 Perbaikan Bug (Bug Fixes)
-          ${FIXES:-"- Optimasi stabilitas, ukuran biner, dan efisiensi memori"}
+          ### 🐛 Fixes
+          ${FIXES:-"- Stability, performance, and memory optimizations"}
 
-          ### 🔧 Pembaruan Lainnya
-          ${OTHERS:-"- Pemeliharaan rutin & CI/CD build otomatis"}
+          ### 🔧 Other Changes
+          ${OTHERS:-"- Maintenance & automated CI/CD packaging"}
 
           ---
 
-          ## 🛠️ Petunjuk Pemasangan
+          ## 🛠️ Installation Guide
 
           ### 🪟 Windows 10 / 11 (x64)
-          - **Installer (Direkomendasikan):** Unduh dan jalankan \`${WIN_SETUP}\`, lalu ikuti panduan pemasangan hingga selesai.
-          - **Portable:** Unduh \`${WIN_PORTABLE}\` dan langsung klik dua kali untuk menjalankannya tanpa instalasi.
+          - **Installer (Recommended):** Download and run \`${WIN_SETUP}\`.
+          - **Portable:** Download \`${WIN_PORTABLE}\` and run from any writable folder.
+          - **SmartScreen Notice:** Because binaries are currently unsigned, Windows SmartScreen may show *"Windows protected your PC"* — click **More info → Run anyway** (verify integrity anytime via \`SHA256SUMS.txt\`).
 
           ### 🍎 macOS (Apple Silicon & Intel)
-          1. Unduh dan buka \`${MAC_DMG}\`.
-          2. Tarik **OmniMouse Studio.app** ke folder **Applications**.
-          3. Jika muncul peringatan Gatekeeper karena aplikasi *unsigned*, jalankan sekali di Terminal:
+          1. Download and open \`${MAC_DMG}\`.
+          2. Drag **OmniMouse Studio.app** into **Applications**.
+          3. Clear Gatekeeper quarantine for unsigned builds:
              \`\`\`bash
              xattr -cr "/Applications/OmniMouse Studio.app"
              \`\`\`
+          4. Allow **Accessibility** in *System Settings → Privacy & Security* for KVM pointer injection.
 
           ### 🐧 Linux (x64)
           - **Ubuntu / Debian / Mint / Pop!_OS:**
             \`\`\`bash
             sudo apt install ./${LIN_DEB}
             \`\`\`
-          - **Arch / Fedora / openSUSE / Distro Lainnya:**
+          - **Arch / Fedora / openSUSE / Others:**
             \`\`\`bash
             tar -xzf ${LIN_TAR}
             cd omnimouse-${VERSION_TAG}-linux-x64
             ./install.sh
             \`\`\`
+            *(Install \`xdotool\` on X11 or \`ydotool\` on Wayland for incoming KVM receiver support.)*
 
-          ### 🔒 Verifikasi Integritas (SHA-256)
+          ### 🔒 Verify Integrity (SHA-256)
           \`\`\`bash
           sha256sum -c SHA256SUMS.txt
           \`\`\`
