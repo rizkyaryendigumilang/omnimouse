@@ -28,9 +28,9 @@
     },
     "device_switcher": {
       "enabled": true,
-      "trigger_button": "middle_hold",
       "hold_threshold_ms": 260,
       "active_device_index": 0,
+      "pairing_key": "",
       "devices": [
         {
           "id": 1,
@@ -56,13 +56,11 @@
       ]
     },
     "canvas_pan_360": {
-      "enabled": true,
-      "trigger": "button4_drag"
+      "enabled": true
     },
     "anywhere_window_drag": {
       "enabled": true,
-      "resize_enabled": true,
-      "trigger": "Alt+LeftClick"
+      "resize_enabled": true
     },
     "taskbar_scroll_volume": {
       "enabled": true,
@@ -72,19 +70,25 @@
       "enabled": true
     },
     "universal_mic_mute": {
-      "enabled": true,
-      "shortcut": "Shift+MiddleClick"
+      "enabled": true
     },
     "multi_monitor_teleport": {
-      "enabled": true,
-      "shortcut": "Ctrl+MiddleClick"
+      "enabled": true
     },
     "ai_action_ring": {
-      "enabled": true,
-      "trigger": "button5_double_click"
+      "enabled": true
     },
     "shake_spotlight": {
-      "enabled": true
+      "enabled": false,
+      "threshold_px": 80
+    },
+    "game_cursor": {
+      "enabled": true,
+      "always_on": false,
+      "position_mode": "follow",
+      "model": "Classic Arrow",
+      "color_name": "Neon Green",
+      "size_px": 34
     }
   },
   "profiles": [

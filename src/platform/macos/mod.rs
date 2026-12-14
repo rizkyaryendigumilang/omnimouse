@@ -1,7 +1,7 @@
 //! macOS Native Platform Backend (CoreGraphics CGEvent injection + LaunchAgent + Sequoia UI)
 
 use crate::config::load_config;
-use crate::network_kvm::{KVMManager, KVM_DEFAULT_PORT};
+use crate::network_kvm::{scale_norm_coord, KVMManager, KVM_DEFAULT_PORT};
 use crate::platform::unix_gui;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -49,6 +49,7 @@ extern "C" {
     fn CGEventCreate(source: *const c_void) -> *mut c_void;
     fn CGEventGetLocation(event: *const c_void) -> CGPoint;
     fn CGMainDisplayID() -> u32;
+    fn CGGetActiveDisplayList(max_displays: u32, active_displays: *mut u32, display_count: *mut u32) -> i32;
     fn CGDisplayBounds(display: u32) -> CGRect;
 }
 
@@ -76,6 +77,8 @@ const K_CG_SCROLL_EVENT_UNIT_PIXEL: u32 = 0;
 static LEFT_DOWN: AtomicBool = AtomicBool::new(false);
 static RIGHT_DOWN: AtomicBool = AtomicBool::new(false);
 static MIDDLE_DOWN: AtomicBool = AtomicBool::new(false);
+static X1_DOWN: AtomicBool = AtomicBool::new(false);
+static X2_DOWN: AtomicBool = AtomicBool::new(false);
 
 unsafe fn current_cursor_pos() -> CGPoint {
     let ev = CGEventCreate(std::ptr::null());
@@ -96,6 +99,55 @@ unsafe fn post_mouse_button(event_type: u32, button: u32) {
     }
 }
 
+unsafe fn virtual_display_bounds() -> CGRect {
+    let mut ids = [0u32; 16];
+    let mut count = 0u32;
+    if CGGetActiveDisplayList(ids.len() as u32, ids.as_mut_ptr(), &mut count) == 0 && count > 0 {
+        let mut min_x = f64::INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        for &id in &ids[..(count as usize).min(ids.len())] {
+            let b = CGDisplayBounds(id);
+            min_x = min_x.min(b.origin.x);
+            min_y = min_y.min(b.origin.y);
+            max_x = max_x.max(b.origin.x + b.size.width);
+            max_y = max_y.max(b.origin.y + b.size.height);
+        }
+        if min_x.is_finite() && max_x > min_x && max_y > min_y {
+            return CGRect {
+                origin: CGPoint { x: min_x, y: min_y },
+                size: CGSize {
+                    width: max_x - min_x,
+                    height: max_y - min_y,
+                },
+            };
+        }
+    }
+    CGDisplayBounds(CGMainDisplayID())
+}
+
+/// Releases any held mouse buttons when a KVM TCP client disconnects unexpectedly.
+pub fn on_kvm_client_disconnect() {
+    unsafe {
+        if LEFT_DOWN.swap(false, Ordering::SeqCst) {
+            post_mouse_button(K_CG_EVENT_LEFT_MOUSE_UP, K_CG_MOUSE_BUTTON_LEFT);
+        }
+        if RIGHT_DOWN.swap(false, Ordering::SeqCst) {
+            post_mouse_button(K_CG_EVENT_RIGHT_MOUSE_UP, K_CG_MOUSE_BUTTON_RIGHT);
+        }
+        if MIDDLE_DOWN.swap(false, Ordering::SeqCst) {
+            post_mouse_button(K_CG_EVENT_OTHER_MOUSE_UP, K_CG_MOUSE_BUTTON_CENTER);
+        }
+        if X1_DOWN.swap(false, Ordering::SeqCst) {
+            post_mouse_button(K_CG_EVENT_OTHER_MOUSE_UP, 3);
+        }
+        if X2_DOWN.swap(false, Ordering::SeqCst) {
+            post_mouse_button(K_CG_EVENT_OTHER_MOUSE_UP, 4);
+        }
+    }
+}
+
 /// Injects incoming remote KVM mouse events natively via macOS CoreGraphics.
 pub fn inject_remote_input(parts: &[&str]) {
     if parts.is_empty() {
@@ -105,9 +157,9 @@ pub fn inject_remote_input(parts: &[&str]) {
         match parts[0] {
             "NMOVE" if parts.len() >= 3 => {
                 if let (Ok(nx), Ok(ny)) = (parts[1].parse::<i32>(), parts[2].parse::<i32>()) {
-                    let b = CGDisplayBounds(CGMainDisplayID());
-                    let x = b.origin.x + ((nx.clamp(0, 10000) as f64) / 10000.0) * (b.size.width - 1.0).max(1.0);
-                    let y = b.origin.y + ((ny.clamp(0, 10000) as f64) / 10000.0) * (b.size.height - 1.0).max(1.0);
+                    let b = virtual_display_bounds();
+                    let x = scale_norm_coord(nx, b.origin.x.round() as i64, b.size.width.round() as i64) as f64;
+                    let y = scale_norm_coord(ny, b.origin.y.round() as i64, b.size.height.round() as i64) as f64;
                     let pt = CGPoint { x, y };
                     let (ev_type, btn) = if LEFT_DOWN.load(Ordering::Relaxed) {
                         (K_CG_EVENT_LEFT_MOUSE_DRAGGED, K_CG_MOUSE_BUTTON_LEFT)
@@ -172,6 +224,22 @@ pub fn inject_remote_input(parts: &[&str]) {
                 MIDDLE_DOWN.store(false, Ordering::Relaxed);
                 post_mouse_button(K_CG_EVENT_OTHER_MOUSE_UP, K_CG_MOUSE_BUTTON_CENTER);
             }
+            "X1DOWN" => {
+                X1_DOWN.store(true, Ordering::Relaxed);
+                post_mouse_button(K_CG_EVENT_OTHER_MOUSE_DOWN, 3);
+            }
+            "X1UP" => {
+                X1_DOWN.store(false, Ordering::Relaxed);
+                post_mouse_button(K_CG_EVENT_OTHER_MOUSE_UP, 3);
+            }
+            "X2DOWN" => {
+                X2_DOWN.store(true, Ordering::Relaxed);
+                post_mouse_button(K_CG_EVENT_OTHER_MOUSE_DOWN, 4);
+            }
+            "X2UP" => {
+                X2_DOWN.store(false, Ordering::Relaxed);
+                post_mouse_button(K_CG_EVENT_OTHER_MOUSE_UP, 4);
+            }
             "WHEEL" if parts.len() >= 2 => {
                 if let Ok(delta) = parts[1].parse::<i32>() {
                     if delta != 0 {
@@ -218,9 +286,22 @@ pub fn inject_remote_input(parts: &[&str]) {
 }
 
 pub fn run() {
-    let cfg = Arc::new(RwLock::new(load_config()));
-    let kvm = Arc::new(KVMManager::new(KVM_DEFAULT_PORT, None));
-    kvm.start_server();
+    let initial = load_config();
+    let listen_port = initial.kvm_listen_port();
+    let kvm_enabled = initial.modules.device_switcher.enabled;
+    let pairing_key = initial.modules.device_switcher.pairing_key.clone();
+    let allowed = initial.kvm_allowed_peers();
+
+    let cfg = Arc::new(RwLock::new(initial));
+    let kvm = Arc::new(KVMManager::new(
+        if listen_port == 0 {
+            KVM_DEFAULT_PORT
+        } else {
+            listen_port
+        },
+        None,
+    ));
+    kvm.sync_server(kvm_enabled, listen_port, pairing_key, allowed);
 
     unix_gui::run_unix_gui(cfg, Arc::clone(&kvm));
     kvm.stop();

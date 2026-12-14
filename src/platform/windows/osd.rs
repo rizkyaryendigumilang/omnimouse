@@ -7,24 +7,28 @@
 
 use crate::config::{to_wide, KvmDevice};
 use super::gdiplus::{
-    box_solid, create_ui_font, draw_text, fill_solid, lparam_pt, rc as gdi_rc, register_wnd_class,
-    rgb_to_argb, Graphics,
+    box_solid, create_ui_font, cursor_overlay_canvas, cursor_overlay_hotspot, draw_cursor_model,
+    draw_text, fill_solid, lparam_pt, rc as gdi_rc, register_wnd_class, rgb_to_argb, Graphics,
 };
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, DeleteObject, EndPaint, GetMonitorInfoW, InvalidateRect, MonitorFromPoint,
-    SetBkMode, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, MONITORINFO,
-    MONITOR_DEFAULTTONEAREST, PAINTSTRUCT, TRANSPARENT,
+    BeginPaint, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EndPaint, GetDC,
+    GetMonitorInfoW, InvalidateRect, MonitorFromPoint, ReleaseDC, SelectObject, SetBkMode,
+    AC_SRC_ALPHA, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, DT_CENTER,
+    DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    PAINTSTRUCT, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetCursorPos,
-    GetSystemMetrics, KillTimer, PostMessageW, SetForegroundWindow, SetLayeredWindowAttributes,
-    SetTimer, SetWindowPos, ShowWindow, HWND_TOPMOST, IDC_ARROW, IDC_HAND, LWA_ALPHA, LWA_COLORKEY,
-    SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE,
+    GetForegroundWindow, GetSystemMetrics, KillTimer, PostMessageW, SetForegroundWindow,
+    SetLayeredWindowAttributes, SetTimer, SetWindowPos, ShowWindow, UpdateLayeredWindow,
+    HWND_TOPMOST, IDC_ARROW, IDC_HAND, LWA_ALPHA, LWA_COLORKEY, SM_CXSCREEN, SM_CYSCREEN,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA,
     WM_ACTIVATE, WM_APP, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT, WM_TIMER, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
@@ -81,10 +85,23 @@ pub enum OsdCommand {
     },
 }
 
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct GameCursorState {
+    pub visible: bool,
+    pub x: i32,
+    pub y: i32,
+    pub model: String,
+    pub color_rgb: u32,
+    pub size_px: i32,
+}
+
 #[derive(Clone)]
 pub struct OSDManager {
     queue: Arc<Mutex<VecDeque<OsdCommand>>>,
     host_hwnd: Arc<Mutex<usize>>,
+    game_cursor: Arc<Mutex<GameCursorState>>,
+    game_cursor_dirty: Arc<AtomicBool>,
+    game_cursor_visible: Arc<AtomicBool>,
 }
 
 impl OSDManager {
@@ -92,6 +109,47 @@ impl OSDManager {
         Self {
             queue: Arc::new(Mutex::new(VecDeque::new())),
             host_hwnd: Arc::new(Mutex::new(0)),
+            game_cursor: Arc::new(Mutex::new(GameCursorState::default())),
+            game_cursor_dirty: Arc::new(AtomicBool::new(false)),
+            game_cursor_visible: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    pub fn is_game_cursor_visible(&self) -> bool {
+        self.game_cursor_visible.load(Ordering::Relaxed)
+    }
+
+    pub fn update_game_cursor(&self, next: GameCursorState) {
+        let changed = self
+            .game_cursor
+            .lock()
+            .map(|mut g| {
+                if *g == next {
+                    false
+                } else {
+                    *g = next.clone();
+                    true
+                }
+            })
+            .unwrap_or(false);
+        if !changed {
+            return;
+        }
+        self.game_cursor_visible.store(next.visible, Ordering::Relaxed);
+        if !self.game_cursor_dirty.swap(true, Ordering::AcqRel) {
+            if let Ok(g) = self.host_hwnd.lock() {
+                if *g != 0 {
+                    unsafe {
+                        PostMessageW(*g as HWND, WM_OSD_DISPATCH, 0, 0);
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn hide_game_cursor(&self) {
+        if self.is_game_cursor_visible() {
+            self.update_game_cursor(GameCursorState::default());
         }
     }
 
@@ -187,6 +245,16 @@ impl OSDManager {
                 }
             }
         }
+
+        if self.game_cursor_dirty.swap(false, Ordering::AcqRel) {
+            if let Ok(gcs) = self.game_cursor.lock().map(|g| g.clone()) {
+                OSD_STATE.with(|cell| {
+                    let mut st = cell.borrow_mut();
+                    st.ensure_classes();
+                    st.render_game_cursor(gcs);
+                });
+            }
+        }
     }
 }
 
@@ -226,10 +294,14 @@ struct OsdUiState {
     dev_active: usize,
 
     ai_hwnd: HWND,
+    ai_prev_fg: HWND,
     ai_hover: Option<usize>,
     ai_callback: Option<Arc<dyn Fn(&str) + Send + Sync>>,
 
     spot_hwnd: HWND,
+
+    cursor_hwnd: HWND,
+    cursor_state: GameCursorState,
 }
 
 thread_local! {
@@ -266,11 +338,12 @@ impl OsdUiState {
         if self.classes_registered {
             return;
         }
-        let classes: [(&str, unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT, _); 4] = [
+        let classes: [(&str, unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT, _); 5] = [
             ("OmniMouseToastCls", toast_wnd_proc, IDC_ARROW),
             ("OmniMouseDevCls", dev_wnd_proc, IDC_ARROW),
             ("OmniMouseAiCls", ai_wnd_proc, IDC_HAND),
             ("OmniMouseSpotCls", spot_wnd_proc, IDC_ARROW),
+            ("OmniMouseGameCursorCls", game_cursor_wnd_proc, IDC_ARROW),
         ];
         for (name, proc_fn, cursor) in classes {
             register_wnd_class(name, proc_fn, cursor);
@@ -351,6 +424,7 @@ impl OsdUiState {
     }
 
     fn render_ai_ring(&mut self, x: i32, y: i32, callback: Arc<dyn Fn(&str) + Send + Sync>) -> (Option<HWND>, Option<HWND>) {
+        self.ai_prev_fg = unsafe { GetForegroundWindow() };
         self.ai_callback = Some(callback);
         self.ai_hover = None;
 
@@ -404,6 +478,131 @@ impl OsdUiState {
             InvalidateRect(self.spot_hwnd, std::ptr::null(), 1);
             KillTimer(self.spot_hwnd, TIMER_SPOTLIGHT_HIDE);
             SetTimer(self.spot_hwnd, TIMER_SPOTLIGHT_HIDE, 850, None);
+        }
+    }
+
+    fn render_game_cursor(&mut self, next: GameCursorState) {
+        unsafe {
+            if !next.visible {
+                self.cursor_state.visible = false;
+                if !self.cursor_hwnd.is_null() {
+                    ShowWindow(self.cursor_hwnd, SW_HIDE);
+                }
+                return;
+            }
+
+            let canvas = cursor_overlay_canvas(next.size_px);
+            let (hx, hy) = cursor_overlay_hotspot(&next.model, next.size_px);
+            let wx = next.x - hx;
+            let wy = next.y - hy;
+
+            if self.cursor_hwnd.is_null() {
+                self.cursor_hwnd = create_osd_popup(
+                    "OmniMouseGameCursorCls",
+                    WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                    wx,
+                    wy,
+                    canvas,
+                    canvas,
+                );
+            }
+
+            let style_changed = !self.cursor_state.visible
+                || self.cursor_state.model != next.model
+                || self.cursor_state.color_rgb != next.color_rgb
+                || self.cursor_state.size_px != next.size_px;
+            self.cursor_state = next;
+
+            if style_changed {
+                let screen_dc = GetDC(std::ptr::null_mut());
+                let mem_dc = CreateCompatibleDC(screen_dc);
+                let mut bmi: BITMAPINFO = std::mem::zeroed();
+                bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+                bmi.bmiHeader.biWidth = canvas;
+                bmi.bmiHeader.biHeight = -canvas;
+                bmi.bmiHeader.biPlanes = 1;
+                bmi.bmiHeader.biBitCount = 32;
+                bmi.bmiHeader.biCompression = BI_RGB;
+
+                let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+                let hbm = CreateDIBSection(
+                    screen_dc,
+                    &bmi,
+                    DIB_RGB_COLORS,
+                    &mut bits,
+                    std::ptr::null_mut(),
+                    0,
+                );
+                if !hbm.is_null() && !bits.is_null() {
+                    let px_count = (canvas * canvas) as usize;
+                    std::ptr::write_bytes(bits as *mut u8, 0, px_count * 4);
+                    let old_bmp = SelectObject(mem_dc, hbm);
+                    if let Some(g) = Graphics::from_hdc(mem_dc) {
+                        draw_cursor_model(
+                            &g,
+                            hx as f32,
+                            hy as f32,
+                            self.cursor_state.size_px as f32,
+                            &self.cursor_state.model,
+                            self.cursor_state.color_rgb,
+                            false,
+                        );
+                    }
+                    // Ensure premultiplied BGRA invariants (rgb <= alpha) for UpdateLayeredWindow
+                    let px_slice = std::slice::from_raw_parts_mut(bits as *mut u32, px_count);
+                    for p in px_slice {
+                        let a = (*p >> 24) & 0xFF;
+                        let r = ((*p >> 16) & 0xFF).min(a);
+                        let g = ((*p >> 8) & 0xFF).min(a);
+                        let b = (*p & 0xFF).min(a);
+                        *p = (a << 24) | (r << 16) | (g << 8) | b;
+                    }
+                    let dst_pt = POINT { x: wx, y: wy };
+                    let src_pt = POINT { x: 0, y: 0 };
+                    let sz = SIZE { cx: canvas, cy: canvas };
+                    let blend = BLENDFUNCTION {
+                        BlendOp: 0, // AC_SRC_OVER
+                        BlendFlags: 0,
+                        SourceConstantAlpha: 255,
+                        AlphaFormat: AC_SRC_ALPHA as u8,
+                    };
+                    UpdateLayeredWindow(
+                        self.cursor_hwnd,
+                        screen_dc,
+                        &dst_pt,
+                        &sz,
+                        mem_dc,
+                        &src_pt,
+                        0,
+                        &blend,
+                        ULW_ALPHA,
+                    );
+                    SelectObject(mem_dc, old_bmp);
+                    DeleteObject(hbm);
+                }
+                DeleteDC(mem_dc);
+                ReleaseDC(std::ptr::null_mut(), screen_dc);
+                SetWindowPos(
+                    self.cursor_hwnd,
+                    HWND_TOPMOST,
+                    wx,
+                    wy,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                );
+                ShowWindow(self.cursor_hwnd, SW_SHOWNOACTIVATE);
+            } else {
+                SetWindowPos(
+                    self.cursor_hwnd,
+                    HWND_TOPMOST,
+                    wx,
+                    wy,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                );
+            }
         }
     }
 }
@@ -579,8 +778,14 @@ unsafe extern "system" fn ai_wnd_proc(
                 let i = ((y - 32) / 48) as usize;
                 if i < AI_ACTIONS.len() {
                     let title = AI_ACTIONS[i].title;
-                    let cb = OSD_STATE.with(|c| c.borrow().ai_callback.clone());
+                    let (cb, prev_fg) = OSD_STATE.with(|c| {
+                        let mut s = c.borrow_mut();
+                        (s.ai_callback.clone(), std::mem::replace(&mut s.ai_prev_fg, std::ptr::null_mut()))
+                    });
                     ShowWindow(hwnd, SW_HIDE);
+                    if !prev_fg.is_null() && prev_fg != hwnd {
+                        SetForegroundWindow(prev_fg);
+                    }
                     if let Some(f) = cb {
                         std::thread::spawn(move || f(title));
                     }
@@ -674,4 +879,13 @@ unsafe extern "system" fn spot_wnd_proc(
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
+}
+
+unsafe extern "system" fn game_cursor_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    DefWindowProcW(hwnd, msg, wparam, lparam)
 }

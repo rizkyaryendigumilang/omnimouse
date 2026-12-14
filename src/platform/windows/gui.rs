@@ -6,13 +6,15 @@
 //! - Ultra-low RAM footprint (< 3 MB active, < 0.8 MB in tray)
 
 use crate::config::{
-    button_type_badge, compress_process_memory, default_passthrough_buttons, get_process_ram_mb,
-    save_config, to_wide, AppConfig, Profile, ACTION_PRESETS, BUTTON_KEYS, DEVICE_HOLD_MAX_MS,
-    DEVICE_HOLD_MIN_MS, DEVICE_SLOTS, FEATURE_SPECS, SCROLL_INERTIA_MAX, SCROLL_INERTIA_MIN,
+    button_type_badge, compress_process_memory, default_passthrough_buttons, game_cursor_color_hex,
+    game_cursor_size_label, is_valid_custom_keystroke, save_config, to_wide, AppConfig, Profile,
+    ACTION_PRESETS, BUTTON_KEYS, DEVICE_HOLD_MAX_MS, DEVICE_HOLD_MIN_MS, DEVICE_SLOTS,
+    FEATURE_SPECS, GAME_CURSOR_COLORS, GAME_CURSOR_MODELS, GAME_CURSOR_SIZES, SCROLL_INERTIA_MAX,
+    SCROLL_INERTIA_MIN,
 };
 use super::gdiplus::{
-    box_solid, create_ui_font, draw_text, fill_solid, frame_solid, hex_to_colorref, lparam_pt, rc,
-    register_wnd_class, rgb_to_argb, with_double_buffer, Graphics,
+    box_solid, create_ui_font, draw_cursor_model, draw_text, fill_solid, frame_solid,
+    hex_to_colorref, lparam_pt, rc, register_wnd_class, rgb_to_argb, with_double_buffer, Graphics,
 };
 use super::hook::{capitalize_first, MouseHookEngine};
 use crate::network_kvm::{
@@ -45,16 +47,17 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, DispatchMessageW, GetClientRect,
     GetMessageW, GetSystemMetrics, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-    KillTimer, LoadCursorW, MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, SendMessageW,
-    SetCursor, SetForegroundWindow, SetTimer, SetWindowPos, SetWindowTextW, ShowWindow,
-    TranslateMessage, CW_USEDEFAULT, ES_AUTOHSCROLL, ES_MULTILINE, ES_NUMBER, ES_WANTRETURN,
-    HICON, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDYES, MB_ICONINFORMATION, MB_ICONQUESTION,
-    MB_ICONWARNING, MB_OK, MB_YESNO, MINMAXINFO, MSG, SM_CXSCREEN, SM_CYSCREEN, SWP_SHOWWINDOW,
-    SW_HIDE, SW_RESTORE, SW_SHOW, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT,
-    WM_DESTROY, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_RBUTTONUP, WM_SETFONT, WM_SETICON, WM_SIZE,
-    WM_TIMER, WS_CHILD, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
-    WS_POPUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    IsDialogMessageW, KillTimer, LoadCursorW, MessageBoxW, MoveWindow, PostMessageW,
+    PostQuitMessage, SendMessageW, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos,
+    SetWindowTextW, ShowWindow, TranslateMessage, CW_USEDEFAULT, ES_AUTOHSCROLL, ES_MULTILINE,
+    ES_NUMBER, ES_WANTRETURN, HICON, HWND_TOPMOST, IDC_ARROW, IDC_HAND, IDYES,
+    MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO, MINMAXINFO, MSG,
+    SM_CXSCREEN, SM_CYSCREEN, SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, SW_SHOW, WM_ACTIVATE, WM_APP,
+    WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_DESTROY, WM_ERASEBKGND, WM_GETMINMAXINFO,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT,
+    WM_RBUTTONUP, WM_SETFONT, WM_SETICON, WM_SIZE, WM_TIMER, WS_CHILD, WS_CLIPCHILDREN,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
+    WS_VSCROLL,
 };
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -104,6 +107,7 @@ const ID_EDIT_DEV_NAME_BASE: isize = 2001; // 2001, 2002, 2003
 const ID_EDIT_DEV_IP_BASE: isize = 2011; // 2011, 2012, 2013
 const ID_EDIT_BLACKLIST: isize = 2020;
 const ID_EDIT_DEV_PORT_BASE: isize = 2031; // 2031, 2032, 2033
+const ID_EDIT_PAIRING_KEY: isize = 2040;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum GeneralToggleKind {
@@ -137,13 +141,16 @@ enum HitTarget {
     AutoFollowBtn,
     ProfileDropdown,
     NewProfileBtn,
+    EditProfileBtn,
     DeleteProfileBtn,
     ButtonDropdown(usize),
+    ResetDefaultsBtn,
     ApplyRemapBtn,
     FeatureToggle(usize),
     GeneralToggle(GeneralToggleKind),
     SmartHoldStep(i64),
     VolStep(i32),
+    ShakeStep(i32),
     ScrollFreeSpinToggle,
     ScrollReverseToggle,
     ScrollInertiaSlider,
@@ -152,6 +159,12 @@ enum HitTarget {
     PingBtn(usize),
     DeviceHoldSlider,
     SaveDevicesBtn,
+    GameCursorToggle,
+    GameCursorScopeDropdown,
+    GameCursorPosDropdown,
+    GameCursorModelDropdown,
+    GameCursorColorDropdown,
+    GameCursorSizeDropdown,
     SaveGamesBtn,
 }
 
@@ -295,6 +308,7 @@ struct AppUiState {
     active_tab: TabId,
     selected_profile_idx: usize,
     button_selections: Vec<String>,
+    remap_dirty: bool,
     auto_follow_app: bool,
     live_proc_name: String,
 
@@ -313,6 +327,7 @@ struct AppUiState {
     edit_dev_names: [HWND; DEVICE_SLOTS],
     edit_dev_ips: [HWND; DEVICE_SLOTS],
     edit_dev_ports: [HWND; DEVICE_SLOTS],
+    edit_pairing_key: HWND,
 
     // Games tab state
     edit_blacklist: HWND,
@@ -333,9 +348,6 @@ struct AppUiState {
 
     // Save button flash state ("✓ Saved")
     save_flash_tab: Option<TabId>,
-
-    // Telemetry
-    ram_mb: f64,
 
     // Cross-thread incoming updates
     pending_profile: Arc<std::sync::Mutex<Option<PendingProfileUpdate>>>,
@@ -389,6 +401,7 @@ impl AppUiState {
                     .collect();
             }
         }
+        self.remap_dirty = false;
     }
 
     fn sync_native_edits_from_cfg(&mut self) {
@@ -411,8 +424,12 @@ impl AppUiState {
                     }
                 }
             }
+            let wpk = to_wide(&c.modules.device_switcher.pairing_key);
             let wb = to_wide(&c.general.game_blacklist.join("\r\n"));
             unsafe {
+                if !self.edit_pairing_key.is_null() {
+                    SetWindowTextW(self.edit_pairing_key, wpk.as_ptr());
+                }
                 if !self.edit_blacklist.is_null() {
                     SetWindowTextW(self.edit_blacklist, wb.as_ptr());
                 }
@@ -431,6 +448,7 @@ impl AppUiState {
                 .iter()
                 .chain(self.edit_dev_ips.iter())
                 .chain(self.edit_dev_ports.iter())
+                .chain(std::iter::once(&self.edit_pairing_key))
                 .chain(std::iter::once(&self.edit_blacklist))
             {
                 if !h.is_null() {
@@ -461,7 +479,6 @@ impl AppUiState {
             self.sync_native_edits_from_cfg();
         }
         compress_process_memory();
-        self.ram_mb = get_process_ram_mb();
         self.invalidate();
     }
 
@@ -683,23 +700,27 @@ impl AppUiState {
         y + bar_h + self.s(10)
     }
 
-    fn position_child_edit(hwnd_edit: HWND, box_rc: RECT, pad_x: i32, pad_y: i32, min_w: i32, min_h: i32, visible: bool) {
+    fn position_child_edit(hwnd_edit: HWND, box_rc: RECT, vp: RECT, pad_x: i32, pad_y: i32, min_w: i32, min_h: i32) {
         if hwnd_edit.is_null() {
             return;
         }
         unsafe {
+            let nx = box_rc.left + pad_x;
+            let raw_top = box_rc.top + pad_y;
+            let raw_bot = box_rc.bottom - pad_y;
+            let clip_top = raw_top.max(vp.top + 2);
+            let clip_bot = raw_bot.min(vp.bottom - 2);
+            let nw = box_rc.right - box_rc.left - pad_x * 2;
+            let nh = clip_bot - clip_top;
+            let visible = nw >= min_w && nh >= min_h;
             if visible {
-                let nx = box_rc.left + pad_x;
-                let ny = box_rc.top + pad_y;
-                let nw = (box_rc.right - box_rc.left - pad_x * 2).max(min_w);
-                let nh = (box_rc.bottom - box_rc.top - pad_y * 2).max(min_h);
                 let mut cur: RECT = std::mem::zeroed();
                 let changed = if GetWindowRect(hwnd_edit, &mut cur) != 0 {
                     (cur.right - cur.left) != nw || (cur.bottom - cur.top) != nh
                 } else {
                     true
                 };
-                MoveWindow(hwnd_edit, nx, ny, nw, nh, if changed { 1 } else { 0 });
+                MoveWindow(hwnd_edit, nx, clip_top, nw, nh, if changed { 1 } else { 0 });
                 ShowWindow(hwnd_edit, SW_SHOW);
             } else {
                 ShowWindow(hwnd_edit, SW_HIDE);
@@ -742,52 +763,16 @@ impl AppUiState {
         }
 
         let title_x = pad_x + self.s(24);
-        let title_w = measure_text_width(hdc, "OmniMouse", self.fonts.app_title);
         draw_text(
             hdc,
             "OmniMouse",
-            rc(title_x, top_y, title_x + title_w + self.s(4), top_y + self.s(26)),
+            rc(title_x, top_y, sidebar_w - pad_x, top_y + self.s(26)),
             self.fonts.app_title,
             HEX_TEXT_PRIMARY,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE,
         );
 
-        let badge_w = measure_text_width(hdc, "STUDIO", self.fonts.badge_small) + self.s(12);
-        let badge_rc = rc(
-            title_x + title_w + self.s(8),
-            top_y + self.s(5),
-            title_x + title_w + self.s(8) + badge_w,
-            top_y + self.s(22),
-        );
-        if let Some(g) = Graphics::from_hdc(hdc) {
-            g.fill_rounded_rect(
-                badge_rc.left as f32,
-                badge_rc.top as f32,
-                (badge_rc.right - badge_rc.left) as f32,
-                (badge_rc.bottom - badge_rc.top) as f32,
-                self.s(3) as f32,
-                rgb_to_argb(HEX_ACCENT_BLUE),
-            );
-        }
-        draw_text(
-            hdc,
-            "STUDIO",
-            badge_rc,
-            self.fonts.badge_small,
-            HEX_TEXT_PRIMARY,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-        );
-
-        draw_text(
-            hdc,
-            "Precision Input Engine",
-            rc(pad_x, top_y + self.s(28), sidebar_w - pad_x, top_y + self.s(46)),
-            self.fonts.caption,
-            HEX_TEXT_MUTED,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-        );
-
-        let mut ny = top_y + self.s(66);
+        let mut ny = top_y + self.s(46);
         let nav_pad = self.s(12);
         let nav_h = self.s(38);
         let nav_gap = self.s(4);
@@ -835,34 +820,26 @@ impl AppUiState {
             ny += nav_h + nav_gap;
         }
 
-        // Bottom Hardware / Hook Telemetry Card
-        let card_h = self.s(62);
-        let card_rc = rc(nav_pad, h - card_h - self.s(16), sidebar_w - nav_pad, h - self.s(16));
-        draw_card_box(hdc, card_rc);
-
-        let dot_x = card_rc.left + self.s(14);
-        let dot_y = card_rc.top + self.s(16);
-        if let Some(g) = Graphics::from_hdc(hdc) {
-            let d = self.s(8) as f32;
-            g.fill_ellipse(dot_x as f32, dot_y as f32, d, d, rgb_to_argb(HEX_ACCENT_GREEN));
+        if self.hook.is_uipi_blocked() {
+            let warn_rc = rc(nav_pad, h - self.s(66), sidebar_w - nav_pad, h - self.s(16));
+            box_solid(hdc, warn_rc, 0x2F2217, 0x9E6A03);
+            draw_text(
+                hdc,
+                "⚠ Elevated App Focused",
+                rc(warn_rc.left + self.s(10), warn_rc.top + self.s(6), warn_rc.right - self.s(10), warn_rc.top + self.s(24)),
+                self.fonts.badge_small,
+                0xF0A830,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+            draw_text(
+                hdc,
+                "Run OmniMouse as Admin to remap Admin windows",
+                rc(warn_rc.left + self.s(10), warn_rc.top + self.s(24), warn_rc.right - self.s(10), warn_rc.bottom - self.s(4)),
+                self.fonts.caption,
+                HEX_TEXT_SECONDARY,
+                DT_LEFT | DT_WORDBREAK,
+            );
         }
-        draw_text(
-            hdc,
-            "Hook Active (WH_MOUSE_LL)",
-            rc(dot_x + self.s(14), card_rc.top + self.s(10), card_rc.right - self.s(10), card_rc.top + self.s(30)),
-            self.fonts.label_bold,
-            HEX_TEXT_PRIMARY,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-        );
-        let ram_txt = format!("RAM: ~{:.1} MB  •  Event-Driven", self.ram_mb);
-        draw_text(
-            hdc,
-            &ram_txt,
-            rc(card_rc.left + self.s(14), card_rc.top + self.s(34), card_rc.right - self.s(10), card_rc.bottom - self.s(8)),
-            self.fonts.caption,
-            HEX_TEXT_MUTED,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-        );
     }
 
     fn paint_viewport(&mut self, hdc: HDC, vp: RECT) -> bool {
@@ -902,7 +879,7 @@ impl AppUiState {
         false
     }
 
-    fn paint_page_header(&self, hdc: HDC, left: i32, right: i32, y: i32, title: &str, desc: &str) -> i32 {
+    fn paint_page_header(&self, hdc: HDC, left: i32, right: i32, y: i32, title: &str) -> i32 {
         draw_text(
             hdc,
             title,
@@ -911,15 +888,7 @@ impl AppUiState {
             HEX_TEXT_PRIMARY,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE,
         );
-        draw_text(
-            hdc,
-            desc,
-            rc(left, y + self.s(30), right, y + self.s(48)),
-            self.fonts.desc,
-            HEX_TEXT_SECONDARY,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
-        );
-        y + self.s(62)
+        y + self.s(38)
     }
 
     fn paint_button(
@@ -1085,14 +1054,7 @@ impl AppUiState {
     // VIEW 1: BUTTONS & PROFILE REMAPPING
     // =========================================================================
     fn paint_remap_view(&mut self, hdc: HDC, left: i32, right: i32, y0: i32) -> i32 {
-        let mut y = self.paint_page_header(
-            hdc,
-            left,
-            right,
-            y0,
-            "Buttons & Profile Remapping",
-            "Configure button assignments per application or universally with zero input latency.",
-        );
+        let mut y = self.paint_page_header(hdc, left, right, y0, "Buttons & Profile Remapping");
 
         let (cur_prof_name, cur_proc_target) = self
             .cfg
@@ -1152,15 +1114,18 @@ impl AppUiState {
         let row2_y = row1_y + self.s(30);
         let ctrl_h = self.s(32);
 
-        let del_rc = rc(inner_r - self.s(70), row2_y, inner_r, row2_y + ctrl_h);
+        let del_rc = rc(inner_r - self.s(64), row2_y, inner_r, row2_y + ctrl_h);
         self.paint_button(hdc, del_rc, "Delete", "destructive", HitTarget::DeleteProfileBtn, true);
 
-        let add_rc = rc(del_rc.left - self.s(6) - self.s(100), row2_y, del_rc.left - self.s(6), row2_y + ctrl_h);
+        let add_rc = rc(del_rc.left - self.s(6) - self.s(96), row2_y, del_rc.left - self.s(6), row2_y + ctrl_h);
         self.paint_button(hdc, add_rc, "+ New Profile", "secondary", HitTarget::NewProfileBtn, true);
 
+        let edit_rc = rc(add_rc.left - self.s(6) - self.s(54), row2_y, add_rc.left - self.s(6), row2_y + ctrl_h);
+        self.paint_button(hdc, edit_rc, "Edit", "secondary", HitTarget::EditProfileBtn, true);
+
         let chip_txt = format!("Target: {}", cur_proc_target);
-        let chip_w = self.s((chip_txt.len() as i32 * 7 + 22).clamp(84, 180));
-        let chip_rc = rc(add_rc.left - self.s(12) - chip_w, row2_y, add_rc.left - self.s(12), row2_y + ctrl_h);
+        let chip_w = self.s((chip_txt.len() as i32 * 7 + 20).clamp(80, 152));
+        let chip_rc = rc(edit_rc.left - self.s(10) - chip_w, row2_y, edit_rc.left - self.s(10), row2_y + ctrl_h);
         box_solid(hdc, chip_rc, HEX_BG_INPUT, HEX_BORDER_SUBTLE);
         draw_text(
             hdc,
@@ -1243,32 +1208,37 @@ impl AppUiState {
         }
 
         y = card2_rc.bottom + self.s(14);
-        self.paint_action_bar(
+        let bar_h = self.s(36);
+        let apply_w = self.s(138);
+        let reset_w = self.s(126);
+        let apply_rc = rc(right - apply_w, y + self.s(2), right, y + bar_h - self.s(2));
+        let reset_rc = rc(apply_rc.left - self.s(8) - reset_w, y + self.s(2), apply_rc.left - self.s(8), y + bar_h - self.s(2));
+        draw_text(
             hdc,
-            left,
-            right,
-            y,
             "Changes take effect immediately in the low-level hook.",
-            self.s(160),
-            "Apply Changes",
-            self.s(138),
-            TabId::Remap,
+            rc(left, y, reset_rc.left - self.s(12), y + bar_h),
+            self.fonts.caption,
+            HEX_TEXT_MUTED,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+        );
+        self.paint_button(hdc, reset_rc, "Reset Defaults", "secondary", HitTarget::ResetDefaultsBtn, true);
+        let flashed = self.save_flash_tab == Some(TabId::Remap);
+        self.paint_button(
+            hdc,
+            apply_rc,
+            if flashed { "✓ Saved" } else { "Apply Changes" },
+            if flashed { "success" } else { "primary" },
             HitTarget::ApplyRemapBtn,
-        )
+            false,
+        );
+        y + bar_h + self.s(10)
     }
 
     // =========================================================================
     // VIEW 2: CORE SUPERPOWERS
     // =========================================================================
     fn paint_features_view(&mut self, hdc: HDC, left: i32, right: i32, y0: i32) -> i32 {
-        let mut y = self.paint_page_header(
-            hdc,
-            left,
-            right,
-            y0,
-            "Core Superpowers",
-            "Hardware accelerators and productivity modules mimicking high-end flagship mice.",
-        );
+        let mut y = self.paint_page_header(hdc, left, right, y0, "Core Superpowers");
 
         let row_h = self.s(54);
         let card_h = self.s(46) + (FEATURE_SPECS.len() as i32) * row_h + self.s(10);
@@ -1295,7 +1265,7 @@ impl AppUiState {
         }
 
         // General & System Behavior Card (exposes all missing AppConfig general/timing fields)
-        let (gen_start, gen_tray, gen_dev_toast, gen_bypass, win_resize, smart_hold, vol_step) = self
+        let (gen_start, gen_tray, gen_dev_toast, gen_bypass, win_resize, smart_hold, vol_step, shake_px) = self
             .cfg
             .read()
             .map(|c| {
@@ -1307,12 +1277,13 @@ impl AppUiState {
                     c.modules.anywhere_window_drag.resize_enabled,
                     c.modules.smart_remap.hold_threshold_ms,
                     c.modules.taskbar_scroll_volume.volume_step,
+                    c.modules.shake_spotlight.threshold_px,
                 )
             })
-            .unwrap_or((true, true, true, true, true, 250, 2));
+            .unwrap_or((true, true, true, true, true, 250, 2, 80));
 
         y = card_rc.bottom + self.s(14);
-        let g_rows = 7i32;
+        let g_rows = 8i32;
         let g_card_rc = rc(left, y, right, y + self.s(46) + g_rows * row_h + self.s(10));
         let (gl, gr) = self.paint_card_start(
             hdc,
@@ -1353,6 +1324,15 @@ impl AppUiState {
         self.paint_button(hdc, rc(gr - bw * 2 - val_w - self.s(12), cy2 - self.s(13), gr - bw - val_w - self.s(8), cy2 + self.s(13)), "-", "secondary", HitTarget::VolStep(-1), true);
         draw_text(hdc, &format!("{}x", vol_step), rc(gr - bw - val_w - self.s(4), cy2 - self.s(13), gr - bw - self.s(4), cy2 + self.s(13)), self.fonts.label_bold, HEX_ACCENT_BLUE, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         self.paint_button(hdc, rc(gr - bw, cy2 - self.s(13), gr, cy2 + self.s(13)), "+", "secondary", HitTarget::VolStep(1), true);
+        self.paint_divider(hdc, gl, gr, gry + row_h);
+        gry += row_h;
+
+        // Shake-to-Find Threshold stepper
+        self.paint_row_shell(hdc, gl, gr, gry, row_h, Some(257), "Shake-to-Find Trigger Threshold", "Minimum cursor shake reversal span (lower = more sensitive)", self.s(156), t1, t2, d1, d2);
+        let cy3 = gry + row_h / 2;
+        self.paint_button(hdc, rc(gr - bw * 2 - val_w - self.s(12), cy3 - self.s(13), gr - bw - val_w - self.s(8), cy3 + self.s(13)), "-", "secondary", HitTarget::ShakeStep(-10), true);
+        draw_text(hdc, &format!("{} px", shake_px), rc(gr - bw - val_w - self.s(4), cy3 - self.s(13), gr - bw - self.s(4), cy3 + self.s(13)), self.fonts.label_bold, HEX_ACCENT_BLUE, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        self.paint_button(hdc, rc(gr - bw, cy3 - self.s(13), gr, cy3 + self.s(13)), "+", "secondary", HitTarget::ShakeStep(10), true);
 
         y = g_card_rc.bottom + self.s(12);
         draw_text(
@@ -1370,14 +1350,7 @@ impl AppUiState {
     // VIEW 3: SCROLL PHYSICS
     // =========================================================================
     fn paint_scroll_view(&mut self, hdc: HDC, left: i32, right: i32, y0: i32) -> i32 {
-        let mut y = self.paint_page_header(
-            hdc,
-            left,
-            right,
-            y0,
-            "Scroll Physics & Dynamics",
-            "Simulate high-end magnetic wheel inertia and natural macOS directional gliding.",
-        );
+        let mut y = self.paint_page_header(hdc, left, right, y0, "Scroll Physics & Dynamics");
 
         let (free_spin, reverse_dir) = self
             .cfg
@@ -1461,14 +1434,7 @@ impl AppUiState {
     // VIEW 4: CROSS-DEVICE KVM
     // =========================================================================
     fn paint_devices_view(&mut self, hdc: HDC, left: i32, right: i32, y0: i32, vp: RECT) -> i32 {
-        let mut y = self.paint_page_header(
-            hdc,
-            left,
-            right,
-            y0,
-            "Cross-Device Pointer Routing",
-            "Control multiple computers using a single mouse. Works over Wi-Fi, Ethernet, or direct Bluetooth PAN without a router.",
-        );
+        let mut y = self.paint_page_header(hdc, left, right, y0, "Cross-Device Pointer Routing");
 
         // Card 1: Connectivity & Bluetooth PAN Guide
         let card1_rc = rc(left, y, right, y + self.s(192));
@@ -1482,20 +1448,28 @@ impl AppUiState {
 
         let info_y = card1_rc.top + self.s(36);
         let info_h = self.s(26);
-        let listen_rc = rc(inner_l, info_y, inner_l + self.s(146), info_y + info_h);
+        let listen_rc = rc(inner_l, info_y, inner_l + self.s(154), info_y + info_h);
         fill_solid(hdc, listen_rc, HEX_BG_CARD_ROW);
+        let kvm_enabled = self
+            .cfg
+            .read()
+            .map(|c| c.modules.device_switcher.enabled)
+            .unwrap_or(true);
         let listening = self.hook.kvm.is_listening();
-        let listen_lbl = if listening {
-            format!("● Port {} Listening", KVM_DEFAULT_PORT)
+        let active_port = self.hook.kvm.listening_port();
+        let (listen_lbl, listen_col) = if !kvm_enabled {
+            ("● KVM Server Off".to_string(), HEX_TEXT_MUTED)
+        } else if listening {
+            (format!("● Port {} Listening", active_port), HEX_ACCENT_GREEN)
         } else {
-            format!("● Port {} Busy", KVM_DEFAULT_PORT)
+            (format!("● Port {} Busy", active_port), HEX_ACCENT_RED)
         };
         draw_text(
             hdc,
             &listen_lbl,
             listen_rc,
             self.fonts.caption,
-            if listening { HEX_ACCENT_GREEN } else { HEX_ACCENT_RED },
+            listen_col,
             DT_CENTER | DT_VCENTER | DT_SINGLELINE,
         );
 
@@ -1524,16 +1498,16 @@ impl AppUiState {
 
         draw_text(
             hdc,
-            "💡 Bisa Pakai Bluetooth Langsung (Tanpa Router Wi-Fi):",
+            "💡 Direct PC-to-PC Connection Options (No Router Needed):",
             rc(guide_rc.left + self.s(12), guide_rc.top + self.s(8), guide_rc.right - self.s(12), guide_rc.top + self.s(26)),
             self.fonts.label_bold,
             HEX_ACCENT_BLUE,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE,
         );
 
-        let guide_body = "• Wi-Fi / Local LAN: Hubungkan kedua PC ke Wi-Fi / router yang sama (Latensi ultra-rendah <1ms).\n\
-• Bluetooth PAN (Langsung PC-ke-PC): Pairing Bluetooth kedua laptop di Windows Settings. Di Network Connections (ncpa.cpl), klik kanan device Bluetooth > Connect using > Direct connection (PAN). Windows akan memberikan IP lokal otomatis, dan OmniMouse bisa langsung crossing tanpa router!\n\
-• Wi-Fi Direct / Hotspot: Aktifkan Mobile Hotspot di salah satu PC dan sambungkan PC lainnya.";
+        let guide_body = "• Wi-Fi / Local LAN: Connect both PCs to the same Wi-Fi or router (<1ms low-latency routing).\n\
+• Bluetooth PAN (Direct PC-to-PC): Pair both laptops in Windows Settings, open Network Connections (ncpa.cpl), right-click the Bluetooth adapter > Connect using > Direct connection (PAN). Windows assigns local IPs automatically!\n\
+• Wi-Fi Direct / Hotspot: Enable Mobile Hotspot on one PC and join from the other.";
         draw_text(
             hdc,
             guide_body,
@@ -1582,8 +1556,7 @@ impl AppUiState {
                 );
                 let box_rc = rc(fx + self.s(gap), ry + self.s(8), fx + self.s(gap + box_w), ry + self.s(36));
                 box_solid(hdc, box_rc, HEX_BG_INPUT, HEX_BORDER_CARD);
-                let visible_in_vp = box_rc.top >= vp.top + self.s(4) && box_rc.bottom <= vp.bottom - self.s(4);
-                Self::position_child_edit(edit_hwnd, box_rc, self.s(5), self.s(4), 18, 16, visible_in_vp);
+                Self::position_child_edit(edit_hwnd, box_rc, vp, self.s(5), self.s(4), 18, 14);
                 port_box_right = box_rc.right;
                 fx = box_rc.right + self.s(8);
             }
@@ -1623,14 +1596,14 @@ impl AppUiState {
 
         y = card2_rc.bottom + self.s(14);
 
-        // Card 3: Activation Threshold Slider (150 .. 600 ms)
-        let card3_rc = rc(left, y, right, y + self.s(104));
+        // Card 3: Activation Threshold Slider + Optional Pairing Key
+        let card3_rc = rc(left, y, right, y + self.s(156));
         self.paint_card_start(
             hdc,
             card3_rc,
             self.s(18),
             self.s(12),
-            "ACTIVATION THRESHOLD & GESTURE SENSITIVITY",
+            "ACTIVATION THRESHOLD & PAIRING SECURITY",
         );
 
         let tr_y = card3_rc.top + self.s(40);
@@ -1657,6 +1630,28 @@ impl AppUiState {
         let hold_badge = format!("{} ms", self.device_hold_ms);
         self.paint_slider(hdc, inner_r - self.s(4), tr_y + self.s(22), hold_frac, &hold_badge, HitTarget::DeviceHoldSlider);
 
+        self.paint_divider(hdc, inner_l, inner_r, tr_y + self.s(52));
+        let pk_y = tr_y + self.s(60);
+        draw_text(
+            hdc,
+            "KVM Pairing Key (Optional)",
+            rc(inner_l + self.s(4), pk_y, inner_r - self.s(220), pk_y + self.s(22)),
+            self.fonts.label_bold,
+            HEX_TEXT_PRIMARY,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+        );
+        draw_text(
+            hdc,
+            "Shared token required from remote PCs (if blank, only listed Target IPs are allowed)",
+            rc(inner_l + self.s(4), pk_y + self.s(22), inner_r - self.s(220), pk_y + self.s(44)),
+            self.fonts.desc,
+            HEX_TEXT_SECONDARY,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+        );
+        let pk_box = rc(inner_r - self.s(200), pk_y + self.s(6), inner_r, pk_y + self.s(36));
+        box_solid(hdc, pk_box, HEX_BG_INPUT, HEX_BORDER_CARD);
+        Self::position_child_edit(self.edit_pairing_key, pk_box, vp, self.s(6), self.s(4), 40, 14);
+
         y = card3_rc.bottom + self.s(14);
         let kvm_hint = format!(
             "Hold Middle Click (>{}ms) anywhere to summon the 3-device switcher capsule.",
@@ -1680,17 +1675,14 @@ impl AppUiState {
     // VIEW 5: GAME BYPASS
     // =========================================================================
     fn paint_games_view(&mut self, hdc: HDC, left: i32, right: i32, y0: i32, vp: RECT) -> i32 {
-        let mut y = self.paint_page_header(
-            hdc,
-            left,
-            right,
-            y0,
-            "Competitive Game Passthrough",
-            "Raw sensor passthrough with 0% input lag for esports titles. Low-level hooks bypass blacklisted apps.",
-        );
+        let mut y = self.paint_page_header(hdc, left, right, y0, "Competitive Game Passthrough");
 
-        let bypass_on = self.cfg.read().map(|c| c.general.game_auto_bypass).unwrap_or(true);
-        let toggle_h = self.s(54);
+        let (bypass_on, gc) = self
+            .cfg
+            .read()
+            .map(|c| (c.general.game_auto_bypass, c.modules.game_cursor.clone()))
+            .unwrap_or_default();
+        let toggle_h = self.s(46);
         let t_card = rc(left, y, right, y + toggle_h);
         draw_card_box(hdc, t_card);
         let (tl, tr) = (t_card.left + self.s(18), t_card.right - self.s(18));
@@ -1704,38 +1696,134 @@ impl AppUiState {
             "Enable Automatic Game Bypass",
             "Bypass all remaps, scroll inertia, and Superpowers when a listed process is focused",
             self.s(64),
-            self.s(6),
-            self.s(26),
-            self.s(26),
-            toggle_h - self.s(6),
+            self.s(4),
+            self.s(22),
+            self.s(22),
+            toggle_h - self.s(4),
         );
         self.paint_toggle(hdc, tr - self.s(4), t_card.top + toggle_h / 2, bypass_on, HitTarget::GeneralToggle(GeneralToggleKind::GameAutoBypass));
-        y = t_card.bottom + self.s(12);
+        y = t_card.bottom + self.s(10);
 
-        let card_rc = rc(left, y, right, y + self.s(280));
+        // Card 2: Game Bypass Cursor Overlay + Live Model Preview
+        let gc_row_h = self.s(38);
+        let gc_card_h = self.s(44) + self.s(46) + gc_row_h * 4 + self.s(8);
+        let gc_card = rc(left, y, right, y + gc_card_h);
+        let (gl, gr) = self.paint_card_start(
+            hdc,
+            gc_card,
+            self.s(18),
+            self.s(14),
+            "GAME BYPASS CURSOR OVERLAY (BORDERLESS / WINDOWED)",
+        );
+
+        let prev_sz = self.s(34);
+        let prev_rc = rc(gr - prev_sz, gc_card.top + self.s(8), gr, gc_card.top + self.s(8) + prev_sz);
+        box_solid(hdc, prev_rc, HEX_BG_INPUT, HEX_BORDER_CARD);
+        if let Some(g) = Graphics::from_hdc(hdc) {
+            draw_cursor_model(
+                &g,
+                (prev_rc.left + prev_rc.right) as f32 * 0.5,
+                (prev_rc.top + prev_rc.bottom) as f32 * 0.5,
+                self.s(22) as f32,
+                &gc.model,
+                game_cursor_color_hex(&gc.color_name),
+                true,
+            );
+        }
+
+        let mut gry = gc_card.top + self.s(42);
+        self.paint_row_shell(
+            hdc,
+            gl,
+            gr,
+            gry,
+            toggle_h,
+            Some(260),
+            "Enable Custom Game Cursor Overlay",
+            "Renders a click-through cursor/crosshair above games with 0% mouse hook delay",
+            self.s(64),
+            self.s(4),
+            self.s(22),
+            self.s(22),
+            toggle_h - self.s(4),
+        );
+        self.paint_toggle(hdc, gr - self.s(4), gry + toggle_h / 2, gc.enabled, HitTarget::GameCursorToggle);
+        self.paint_divider(hdc, gl, gr, gry + toggle_h);
+        gry += toggle_h;
+
+        let scope_lbl = if gc.always_on { "Always On (All Apps)" } else { "Blacklisted Games Only" };
+        let pos_lbl = if gc.position_mode == "center" { "Center Screen Crosshair" } else { "Follow Mouse Cursor" };
+        let size_lbl = game_cursor_size_label(gc.size_px);
+        let dd_w = self.s(236);
+        let dd_pad = self.s(7);
+
+        let rows = [
+            (261, "Activation Scope", "Choose whether cursor shows only during Game Bypass or everywhere", scope_lbl, HitTarget::GameCursorScopeDropdown),
+            (262, "Cursor Position", "Follow mouse movement or lock reticle at active screen center", pos_lbl, HitTarget::GameCursorPosDropdown),
+            (263, "Cursor Model", "Vector pointer or tactical reticle preset rendered on screen", gc.model.as_str(), HitTarget::GameCursorModelDropdown),
+        ];
+        for (hid, title, desc, val, target) in rows {
+            self.paint_row_shell(hdc, gl, gr, gry, gc_row_h, Some(hid), title, desc, dd_w + self.s(12), self.s(4), self.s(22), self.s(22), gc_row_h - self.s(4));
+            self.paint_dropdown(hdc, rc(gr - dd_w, gry + dd_pad, gr, gry + gc_row_h - dd_pad), val, target);
+            self.paint_divider(hdc, gl, gr, gry + gc_row_h);
+            gry += gc_row_h;
+        }
+
+        self.paint_row_shell(
+            hdc,
+            gl,
+            gr,
+            gry,
+            gc_row_h,
+            Some(264),
+            "Color & Size",
+            "High-contrast outline keeps cursor visible across dark and bright scenes",
+            dd_w + self.s(12),
+            self.s(4),
+            self.s(22),
+            self.s(22),
+            gc_row_h - self.s(4),
+        );
+        let half_gap = self.s(8);
+        let half_w = (dd_w - half_gap) / 2;
+        self.paint_dropdown(
+            hdc,
+            rc(gr - dd_w, gry + dd_pad, gr - dd_w + half_w, gry + gc_row_h - dd_pad),
+            &gc.color_name,
+            HitTarget::GameCursorColorDropdown,
+        );
+        self.paint_dropdown(
+            hdc,
+            rc(gr - half_w, gry + dd_pad, gr, gry + gc_row_h - dd_pad),
+            size_lbl,
+            HitTarget::GameCursorSizeDropdown,
+        );
+
+        y = gc_card.bottom + self.s(10);
+
+        let card_rc = rc(left, y, right, y + self.s(190));
         let (inner_l, inner_r) = self.paint_card_start(
             hdc,
             card_rc,
             self.s(18),
-            self.s(14),
+            self.s(12),
             "BLACKLISTED EXECUTABLES (AUTOMATIC HOOK BYPASS)",
         );
         draw_text(
             hdc,
             "Whenever one of these processes is in the foreground, OmniMouse passes all mouse events through untouched with 0% hook overhead.",
-            rc(inner_l, card_rc.top + self.s(36), inner_r, card_rc.top + self.s(74)),
+            rc(inner_l, card_rc.top + self.s(32), inner_r, card_rc.top + self.s(68)),
             self.fonts.desc,
             HEX_TEXT_SECONDARY,
             DT_LEFT | DT_WORDBREAK,
         );
 
-        let box_rc = rc(inner_l, card_rc.top + self.s(82), inner_r, card_rc.bottom - self.s(16));
+        let box_rc = rc(inner_l, card_rc.top + self.s(72), inner_r, card_rc.bottom - self.s(14));
         box_solid(hdc, box_rc, HEX_BG_INPUT, HEX_BORDER_CARD);
 
-        let visible_in_vp = box_rc.top >= vp.top && box_rc.bottom <= vp.bottom;
-        Self::position_child_edit(self.edit_blacklist, box_rc, self.s(8), self.s(8), 40, 40, visible_in_vp);
+        Self::position_child_edit(self.edit_blacklist, box_rc, vp, self.s(8), self.s(8), 40, 18);
 
-        y = card_rc.bottom + self.s(14);
+        y = card_rc.bottom + self.s(10);
         self.paint_action_bar(
             hdc,
             left,
@@ -1806,6 +1894,18 @@ impl AppUiState {
                 show_dark_dropdown(self.hwnd, rect, names, current, DropdownKind::Profile);
             }
             HitTarget::NewProfileBtn => show_new_profile_dialog(self.hwnd),
+            HitTarget::EditProfileBtn => {
+                let (idx, name, proc) = self
+                    .cfg
+                    .read()
+                    .ok()
+                    .and_then(|c| {
+                        let i = self.selected_profile_idx.min(c.profiles.len().saturating_sub(1));
+                        c.profiles.get(i).map(|p| (i, p.name.clone(), p.process.clone()))
+                    })
+                    .unwrap_or_else(|| (0, "Default (Global)".into(), "*".into()));
+                show_edit_profile_dialog(self.hwnd, idx, &name, &proc);
+            }
             HitTarget::DeleteProfileBtn => {
                 let (count, name) = self
                     .cfg
@@ -1860,6 +1960,32 @@ impl AppUiState {
                         }
                     }
                 });
+                self.remap_dirty = false;
+            }
+            HitTarget::ResetDefaultsBtn => {
+                let (msg, cap) = (
+                    to_wide("Reset all profiles, remaps, superpowers, scroll dynamics, KVM settings, and game settings to factory defaults?"),
+                    to_wide("Reset Defaults"),
+                );
+                if unsafe { MessageBoxW(self.hwnd, msg.as_ptr(), cap.as_ptr(), MB_YESNO | MB_ICONQUESTION) } == IDYES {
+                    let def = AppConfig::default();
+                    let def_inertia = def.modules.smooth_scroll.inertia_factor;
+                    let def_hold = def.modules.device_switcher.hold_threshold_ms;
+                    let def_af = def.general.auto_follow_profile_in_gui;
+                    self.update_cfg(Some(TabId::Remap), |c| *c = def);
+                    self.selected_profile_idx = 0;
+                    self.remap_dirty = false;
+                    self.devices_dirty = false;
+                    self.games_dirty = false;
+                    self.auto_follow_app = def_af;
+                    self.scroll_inertia = def_inertia;
+                    self.device_hold_ms = def_hold;
+                    self.sync_profile_buttons_from_cfg();
+                    self.sync_native_edits_from_cfg();
+                    self.hook.sync_kvm();
+                    self.hook.sync_game_cursor();
+                    self.invalidate();
+                }
             }
             HitTarget::FeatureToggle(idx) => {
                 self.update_cfg(None, |c| {
@@ -1867,6 +1993,10 @@ impl AppUiState {
                         *flag = !*flag;
                     }
                 });
+                if idx == 8 {
+                    self.hook.sync_kvm();
+                    self.invalidate();
+                }
             }
             HitTarget::GeneralToggle(kind) => {
                 self.update_cfg(None, |c| match kind {
@@ -1887,6 +2017,9 @@ impl AppUiState {
                             !c.modules.anywhere_window_drag.resize_enabled;
                     }
                 });
+                if matches!(kind, GeneralToggleKind::GameAutoBypass) {
+                    self.hook.sync_game_cursor();
+                }
             }
             HitTarget::SmartHoldStep(delta) => {
                 self.update_cfg(None, |c| {
@@ -1898,6 +2031,12 @@ impl AppUiState {
                 self.update_cfg(None, |c| {
                     let cur = c.modules.taskbar_scroll_volume.volume_step as i32;
                     c.modules.taskbar_scroll_volume.volume_step = (cur + delta).clamp(1, 10) as u32;
+                });
+            }
+            HitTarget::ShakeStep(delta) => {
+                self.update_cfg(None, |c| {
+                    let cur = c.modules.shake_spotlight.threshold_px;
+                    c.modules.shake_spotlight.threshold_px = (cur + delta).clamp(30, 200);
                 });
             }
             HitTarget::ScrollFreeSpinToggle => {
@@ -1936,6 +2075,7 @@ impl AppUiState {
                         (name, ip, port)
                     })
                     .collect();
+                let pairing_key = Self::read_edit_text(self.edit_pairing_key).trim().to_string();
                 let hold_ms = self.device_hold_ms;
                 self.update_cfg(Some(TabId::Devices), |c| {
                     for (i, (name, ip, port)) in triples.into_iter().enumerate() {
@@ -1945,9 +2085,49 @@ impl AppUiState {
                             dev.port = port;
                         }
                     }
+                    c.modules.device_switcher.pairing_key = pairing_key;
                     c.modules.device_switcher.hold_threshold_ms = hold_ms;
                 });
+                self.hook.sync_kvm();
                 self.devices_dirty = false;
+                self.invalidate();
+            }
+            HitTarget::GameCursorToggle => {
+                self.update_cfg(None, |c| {
+                    c.modules.game_cursor.enabled = !c.modules.game_cursor.enabled;
+                });
+                self.hook.sync_game_cursor();
+            }
+            HitTarget::GameCursorScopeDropdown => {
+                let always = self.cfg.read().map(|c| c.modules.game_cursor.always_on).unwrap_or(false);
+                let cur = if always { "Always On (All Apps)" } else { "Blacklisted Games Only" }.to_string();
+                let items = vec!["Blacklisted Games Only".into(), "Always On (All Apps)".into()];
+                show_dark_dropdown(self.hwnd, rect, items, cur, DropdownKind::GameCursorScope);
+            }
+            HitTarget::GameCursorPosDropdown => {
+                let mode = self.cfg.read().map(|c| c.modules.game_cursor.position_mode.clone()).unwrap_or_default();
+                let cur = if mode == "center" { "Center Screen Crosshair" } else { "Follow Mouse Cursor" }.to_string();
+                let items = vec!["Follow Mouse Cursor".into(), "Center Screen Crosshair".into()];
+                show_dark_dropdown(self.hwnd, rect, items, cur, DropdownKind::GameCursorPos);
+            }
+            HitTarget::GameCursorModelDropdown => {
+                let cur = self.cfg.read().map(|c| c.modules.game_cursor.model.clone()).unwrap_or_default();
+                let items: Vec<String> = GAME_CURSOR_MODELS.iter().map(|s| (*s).to_string()).collect();
+                show_dark_dropdown(self.hwnd, rect, items, cur, DropdownKind::GameCursorModel);
+            }
+            HitTarget::GameCursorColorDropdown => {
+                let cur = self.cfg.read().map(|c| c.modules.game_cursor.color_name.clone()).unwrap_or_default();
+                let items: Vec<String> = GAME_CURSOR_COLORS.iter().map(|&(n, _)| n.to_string()).collect();
+                show_dark_dropdown(self.hwnd, rect, items, cur, DropdownKind::GameCursorColor);
+            }
+            HitTarget::GameCursorSizeDropdown => {
+                let cur = self
+                    .cfg
+                    .read()
+                    .map(|c| game_cursor_size_label(c.modules.game_cursor.size_px).to_string())
+                    .unwrap_or_else(|_| "Medium (34px)".into());
+                let items: Vec<String> = GAME_CURSOR_SIZES.iter().map(|&(n, _)| n.to_string()).collect();
+                show_dark_dropdown(self.hwnd, rect, items, cur, DropdownKind::GameCursorSize);
             }
             HitTarget::SaveGamesBtn => {
                 let lines: Vec<String> = Self::read_edit_text(self.edit_blacklist)
@@ -1956,6 +2136,7 @@ impl AppUiState {
                     .filter(|l| !l.is_empty())
                     .collect();
                 self.update_cfg(Some(TabId::Games), |c| c.general.game_blacklist = lines);
+                self.hook.sync_game_cursor();
                 self.games_dirty = false;
             }
         }
@@ -1963,7 +2144,7 @@ impl AppUiState {
 
     fn apply_auto_profile_update(&mut self, prof_name: &str, proc_name: &str) {
         self.live_proc_name = proc_name.to_string();
-        if self.auto_follow_app {
+        if self.auto_follow_app && !self.remap_dirty {
             let found_idx = self
                 .cfg
                 .read()
@@ -1987,6 +2168,11 @@ impl AppUiState {
 enum DropdownKind {
     Profile,
     Button(usize),
+    GameCursorScope,
+    GameCursorPos,
+    GameCursorModel,
+    GameCursorColor,
+    GameCursorSize,
 }
 
 struct DropdownPopupState {
@@ -2170,6 +2356,7 @@ unsafe extern "system" fn dropdown_wnd_proc(
                                 .ok()
                                 .and_then(|cfg| cfg.profiles.iter().position(|p| p.name == val));
                             if let Some(i) = idx {
+                                app.auto_follow_app = false;
                                 app.selected_profile_idx = i;
                                 app.sync_profile_buttons_from_cfg();
                                 app.invalidate();
@@ -2183,10 +2370,48 @@ unsafe extern "system" fn dropdown_wnd_proc(
                             with_app(|app| {
                                 if b_idx < app.button_selections.len() {
                                     app.button_selections[b_idx] = val;
+                                    app.remap_dirty = true;
                                     app.invalidate();
                                 }
                             });
                         }
+                    }
+                    DropdownKind::GameCursorScope => {
+                        with_app(|app| {
+                            let always = val == "Always On (All Apps)";
+                            app.update_cfg(None, |c| c.modules.game_cursor.always_on = always);
+                            app.hook.sync_game_cursor();
+                        });
+                    }
+                    DropdownKind::GameCursorPos => {
+                        with_app(|app| {
+                            let mode = if val == "Center Screen Crosshair" { "center" } else { "follow" };
+                            app.update_cfg(None, |c| c.modules.game_cursor.position_mode = mode.into());
+                            app.hook.sync_game_cursor();
+                        });
+                    }
+                    DropdownKind::GameCursorModel => {
+                        with_app(|app| {
+                            app.update_cfg(None, |c| c.modules.game_cursor.model = val);
+                            app.hook.sync_game_cursor();
+                        });
+                    }
+                    DropdownKind::GameCursorColor => {
+                        with_app(|app| {
+                            app.update_cfg(None, |c| c.modules.game_cursor.color_name = val);
+                            app.hook.sync_game_cursor();
+                        });
+                    }
+                    DropdownKind::GameCursorSize => {
+                        with_app(|app| {
+                            let sz = GAME_CURSOR_SIZES
+                                .iter()
+                                .find(|&&(n, _)| n == val)
+                                .map(|&(_, px)| px)
+                                .unwrap_or(34);
+                            app.update_cfg(None, |c| c.modules.game_cursor.size_px = sz);
+                            app.hook.sync_game_cursor();
+                        });
                     }
                 }
             }
@@ -2249,11 +2474,11 @@ unsafe extern "system" fn dropdown_wnd_proc(
 #[derive(Clone, Copy)]
 enum DialogKind {
     NewProfile,
+    EditProfile(usize),
     CustomKeystroke(usize),
 }
 
 struct ModalDialogState {
-    #[allow(dead_code)]
     hwnd: HWND,
     owner: HWND,
     kind: DialogKind,
@@ -2266,6 +2491,7 @@ struct ModalDialogState {
     font_title: HFONT,
     font_label: HFONT,
     brush_input: HBRUSH,
+    error_msg: String,
 }
 
 fn create_edit_ctrl(
@@ -2298,19 +2524,23 @@ fn create_edit_ctrl(
 }
 
 fn show_new_profile_dialog(owner: HWND) {
-    show_modal_dialog(owner, DialogKind::NewProfile);
+    show_modal_dialog(owner, DialogKind::NewProfile, "", "");
+}
+
+fn show_edit_profile_dialog(owner: HWND, prof_idx: usize, cur_name: &str, cur_proc: &str) {
+    show_modal_dialog(owner, DialogKind::EditProfile(prof_idx), cur_name, cur_proc);
 }
 
 fn show_custom_keystroke_dialog(owner: HWND, button_idx: usize) {
-    show_modal_dialog(owner, DialogKind::CustomKeystroke(button_idx));
+    show_modal_dialog(owner, DialogKind::CustomKeystroke(button_idx), "", "");
 }
 
-fn show_modal_dialog(owner: HWND, kind: DialogKind) {
+fn show_modal_dialog(owner: HWND, kind: DialogKind, prefill1: &str, prefill2: &str) {
     let scale = get_dpi_scale();
     let w = (420.0 * scale).round() as i32;
     let h = match kind {
-        DialogKind::NewProfile => (250.0 * scale).round() as i32,
-        DialogKind::CustomKeystroke(_) => (185.0 * scale).round() as i32,
+        DialogKind::NewProfile | DialogKind::EditProfile(_) => (255.0 * scale).round() as i32,
+        DialogKind::CustomKeystroke(_) => (205.0 * scale).round() as i32,
     };
 
     unsafe {
@@ -2321,6 +2551,7 @@ fn show_modal_dialog(owner: HWND, kind: DialogKind) {
         let sh = GetSystemMetrics(SM_CYSCREEN);
         let title = to_wide(match kind {
             DialogKind::NewProfile => "New Application Profile",
+            DialogKind::EditProfile(_) => "Edit Application Profile",
             DialogKind::CustomKeystroke(_) => "Custom Keystroke",
         });
 
@@ -2353,9 +2584,16 @@ fn show_modal_dialog(owner: HWND, kind: DialogKind) {
 
         let y1 = (48.0 * scale).round() as i32;
         let edit1 = create_edit_ctrl(hwnd, hinst, edit_style, rc(pad + 6, y1, cw - pad - 6, y1 + eh), 3001, font_label);
-        let edit2 = if matches!(kind, DialogKind::NewProfile) {
+        if !prefill1.is_empty() {
+            SetWindowTextW(edit1, to_wide(prefill1).as_ptr());
+        }
+        let edit2 = if matches!(kind, DialogKind::NewProfile | DialogKind::EditProfile(_)) {
             let y2 = (116.0 * scale).round() as i32;
-            create_edit_ctrl(hwnd, hinst, edit_style, rc(pad + 6, y2, cw - pad - 6, y2 + eh), 3002, font_label)
+            let e2 = create_edit_ctrl(hwnd, hinst, edit_style, rc(pad + 6, y2, cw - pad - 6, y2 + eh), 3002, font_label);
+            if !prefill2.is_empty() {
+                SetWindowTextW(e2, to_wide(prefill2).as_ptr());
+            }
+            e2
         } else {
             std::ptr::null_mut()
         };
@@ -2382,6 +2620,7 @@ fn show_modal_dialog(owner: HWND, kind: DialogKind) {
                 font_title,
                 font_label,
                 brush_input,
+                error_msg: String::new(),
             });
         });
 
@@ -2446,10 +2685,30 @@ unsafe extern "system" fn dialog_wnd_proc(
             .flatten();
 
             if let Some((is_ok, owner, kind, v1, v2)) = action {
+                if is_ok && matches!(kind, DialogKind::CustomKeystroke(_)) && !is_valid_custom_keystroke(&v1) {
+                    with_dialog(|s| {
+                        s.error_msg = if v1.is_empty() {
+                            "Enter a keystroke combo (e.g. Ctrl+Shift+K, Alt+F4).".into()
+                        } else {
+                            "Unrecognized key. Try e.g. Ctrl+Shift+K, Alt+F4, Win+Tab, F1-F12.".into()
+                        };
+                        InvalidateRect(hwnd, std::ptr::null(), 0);
+                        SetFocus(s.edit1);
+                    });
+                    return 0;
+                }
+                if is_ok && matches!(kind, DialogKind::NewProfile | DialogKind::EditProfile(_)) && v1.is_empty() {
+                    with_dialog(|s| {
+                        s.error_msg = "Profile name cannot be empty.".into();
+                        InvalidateRect(hwnd, std::ptr::null(), 0);
+                        SetFocus(s.edit1);
+                    });
+                    return 0;
+                }
                 EnableWindow(owner, 1);
                 DestroyWindow(hwnd);
                 SetForegroundWindow(owner);
-                if is_ok && !v1.is_empty() {
+                if is_ok {
                     with_app(|app| match kind {
                         DialogKind::NewProfile => {
                             let proc = if v2.is_empty() { "*".to_string() } else { v2 };
@@ -2472,14 +2731,33 @@ unsafe extern "system" fn dialog_wnd_proc(
                                     cfg.profiles.len() - 1
                                 })
                                 .unwrap_or(0);
+                            app.auto_follow_app = false;
                             app.selected_profile_idx = new_idx;
                             app.sync_profile_buttons_from_cfg();
+                            app.save_current_config();
+                            app.invalidate();
+                        }
+                        DialogKind::EditProfile(p_idx) => {
+                            let proc = if v2.is_empty() { "*".to_string() } else { v2 };
+                            if let Ok(mut cfg) = app.cfg.write() {
+                                let dup = cfg
+                                    .profiles
+                                    .iter()
+                                    .enumerate()
+                                    .any(|(i, p)| i != p_idx && p.name.eq_ignore_ascii_case(&v1));
+                                let final_name = if dup { format!("{} (Edit)", v1) } else { v1 };
+                                if let Some(prof) = cfg.profiles.get_mut(p_idx) {
+                                    prof.name = final_name;
+                                    prof.process = if p_idx == 0 { "*".to_string() } else { proc };
+                                }
+                            }
                             app.save_current_config();
                             app.invalidate();
                         }
                         DialogKind::CustomKeystroke(b_idx) => {
                             if b_idx < app.button_selections.len() {
                                 app.button_selections[b_idx] = format!("Custom ({})", v1);
+                                app.remap_dirty = true;
                                 app.invalidate();
                             }
                         }
@@ -2523,20 +2801,36 @@ unsafe extern "system" fn dialog_wnd_proc(
 
             with_dialog(|s| {
                 match s.kind {
-                    DialogKind::NewProfile => {
+                    DialogKind::NewProfile | DialogKind::EditProfile(_) => {
                         paint_dialog_field(hdc, scale, pad, cw, 20.0, "Application Profile Name (e.g. Photoshop):", s.font_title);
-                        paint_dialog_field(hdc, scale, pad, cw, 88.0, "Target Executable Name (e.g. Photoshop.exe):", s.font_title);
+                        paint_dialog_field(hdc, scale, pad, cw, 88.0, "Target Process or title:Match (e.g. code.exe or title:Figma):", s.font_title);
                     }
                     DialogKind::CustomKeystroke(_) => {
                         paint_dialog_field(hdc, scale, pad, cw, 20.0, "Enter Keystroke Combo (e.g. Ctrl+Shift+K, Alt+F4):", s.font_title);
                     }
+                }
+                if !s.error_msg.is_empty() {
+                    let err_top = if matches!(s.kind, DialogKind::CustomKeystroke(_)) { 84.0 } else { 150.0 };
+                    let sc = |v: f32| (v * scale).round() as i32;
+                    draw_text(
+                        hdc,
+                        &s.error_msg,
+                        rc(pad, sc(err_top), cw - pad, sc(err_top + 26.0)),
+                        s.font_label,
+                        HEX_ACCENT_RED,
+                        DT_LEFT | DT_VCENTER | DT_WORDBREAK,
+                    );
                 }
 
                 box_solid(hdc, s.cancel_rc, if s.hover_cancel { 0x34343B } else { 0x28282E }, HEX_BORDER_CARD);
                 draw_text(hdc, "Cancel", s.cancel_rc, s.font_title, HEX_TEXT_PRIMARY, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
                 fill_solid(hdc, s.ok_rc, if s.hover_ok { HEX_ACCENT_BLUE_HOVER } else { HEX_ACCENT_BLUE });
-                let ok_lbl = if matches!(s.kind, DialogKind::NewProfile) { "Create" } else { "Set" };
+                let ok_lbl = match s.kind {
+                    DialogKind::NewProfile => "Create",
+                    DialogKind::EditProfile(_) => "Save",
+                    DialogKind::CustomKeystroke(_) => "Set",
+                };
                 draw_text(hdc, ok_lbl, s.ok_rc, s.font_title, HEX_TEXT_PRIMARY, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             });
 
@@ -2646,6 +2940,15 @@ pub fn run_gui(cfg: Arc<RwLock<AppConfig>>, hook: Arc<MouseHookEngine>, osd: OSD
             );
         }
 
+        let edit_pairing_key = create_edit_ctrl(
+            hwnd,
+            hinst,
+            ES_AUTOHSCROLL as u32,
+            rc(0, 0, 140, 22),
+            ID_EDIT_PAIRING_KEY,
+            fonts.label,
+        );
+
         let edit_blacklist = create_edit_ctrl(
             hwnd,
             hinst,
@@ -2709,6 +3012,7 @@ pub fn run_gui(cfg: Arc<RwLock<AppConfig>>, hook: Arc<MouseHookEngine>, osd: OSD
             active_tab: TabId::Remap,
             selected_profile_idx: 0,
             button_selections: Vec::new(),
+            remap_dirty: false,
             auto_follow_app: auto_follow,
             live_proc_name: cur_proc,
             scroll_inertia,
@@ -2723,6 +3027,7 @@ pub fn run_gui(cfg: Arc<RwLock<AppConfig>>, hook: Arc<MouseHookEngine>, osd: OSD
             edit_dev_names,
             edit_dev_ips,
             edit_dev_ports,
+            edit_pairing_key,
             edit_blacklist,
             scroll_y: 0,
             content_height: 700,
@@ -2735,7 +3040,6 @@ pub fn run_gui(cfg: Arc<RwLock<AppConfig>>, hook: Arc<MouseHookEngine>, osd: OSD
             dragging_slider: ActiveSlider::None,
             slider_track_rect: std::mem::zeroed(),
             save_flash_tab: None,
-            ram_mb: get_process_ram_mb(),
             pending_profile,
             pending_pings: Arc::new(std::sync::Mutex::new(Vec::new())),
             pending_discover: Arc::new(std::sync::Mutex::new(None)),
@@ -2765,14 +3069,21 @@ pub fn run_gui(cfg: Arc<RwLock<AppConfig>>, hook: Arc<MouseHookEngine>, osd: OSD
                 c.try_borrow().ok().and_then(|g| g.as_ref().map(|d| d.hwnd))
             });
             if let Some(dhwnd) = active_dlg {
-                if msg.message == WM_KEYDOWN && (msg.hwnd == dhwnd || (GetKeyState(VK_RETURN_KEY as i32) & 0x8000u16 as i16) != 0 || msg.wParam == VK_ESCAPE_KEY || msg.wParam == VK_RETURN_KEY) {
+                if msg.message == WM_KEYDOWN
+                    && (msg.hwnd == dhwnd
+                        || (GetKeyState(VK_RETURN_KEY as i32) & 0x8000u16 as i16) != 0
+                        || msg.wParam == VK_ESCAPE_KEY
+                        || msg.wParam == VK_RETURN_KEY)
+                {
                     if msg.wParam == VK_ESCAPE_KEY {
                         PostMessageW(dhwnd, WM_CLOSE, 0, 0);
                         continue;
                     }
                     if msg.wParam == VK_RETURN_KEY {
                         let ok_pt = DIALOG_STATE.with(|c| {
-                            c.try_borrow().ok().and_then(|g| g.as_ref().map(|d| ((d.ok_rc.right + d.ok_rc.left) / 2, (d.ok_rc.bottom + d.ok_rc.top) / 2)))
+                            c.try_borrow()
+                                .ok()
+                                .and_then(|g| g.as_ref().map(|d| ((d.ok_rc.right + d.ok_rc.left) / 2, (d.ok_rc.bottom + d.ok_rc.top) / 2)))
                         });
                         if let Some((ox, oy)) = ok_pt {
                             let lp = ((oy as isize) << 16) | ((ox as isize) & 0xFFFF);
@@ -2780,6 +3091,9 @@ pub fn run_gui(cfg: Arc<RwLock<AppConfig>>, hook: Arc<MouseHookEngine>, osd: OSD
                             continue;
                         }
                     }
+                }
+                if IsDialogMessageW(dhwnd, &msg) != 0 {
+                    continue;
                 }
             }
             TranslateMessage(&msg);
@@ -2815,6 +3129,20 @@ unsafe extern "system" fn main_wnd_proc(
             with_app(|app| {
                 app.scale = new_scale;
                 app.fonts = FontPack::new(new_scale);
+                for &eh in app
+                    .edit_dev_names
+                    .iter()
+                    .chain(app.edit_dev_ips.iter())
+                    .chain(app.edit_dev_ports.iter())
+                    .chain(std::iter::once(&app.edit_pairing_key))
+                {
+                    if !eh.is_null() {
+                        SendMessageW(eh, WM_SETFONT, app.fonts.label as usize, 1);
+                    }
+                }
+                if !app.edit_blacklist.is_null() {
+                    SendMessageW(app.edit_blacklist, WM_SETFONT, app.fonts.code as usize, 1);
+                }
             });
             if lparam != 0 {
                 let suggested = &*(lparam as *const RECT);
@@ -2932,13 +3260,6 @@ unsafe extern "system" fn main_wnd_proc(
         WM_TIMER => {
             if wparam == TIMER_TELEMETRY {
                 compress_process_memory();
-                let ram = get_process_ram_mb();
-                with_app(|app| {
-                    if (app.ram_mb - ram).abs() >= 0.05 {
-                        app.ram_mb = ram;
-                        InvalidateRect(hwnd, std::ptr::null(), 0);
-                    }
-                });
             } else if wparam == TIMER_SAVE_FLASH {
                 KillTimer(hwnd, TIMER_SAVE_FLASH);
                 with_app(|app| {
@@ -3037,7 +3358,8 @@ unsafe extern "system" fn main_wnd_proc(
                 with_app(|app| {
                     if id == ID_EDIT_BLACKLIST {
                         app.games_dirty = true;
-                    } else if (ID_EDIT_DEV_NAME_BASE..ID_EDIT_DEV_NAME_BASE + 3).contains(&id)
+                    } else if id == ID_EDIT_PAIRING_KEY
+                        || (ID_EDIT_DEV_NAME_BASE..ID_EDIT_DEV_NAME_BASE + 3).contains(&id)
                         || (ID_EDIT_DEV_IP_BASE..ID_EDIT_DEV_IP_BASE + 3).contains(&id)
                         || (ID_EDIT_DEV_PORT_BASE..ID_EDIT_DEV_PORT_BASE + 3).contains(&id)
                     {

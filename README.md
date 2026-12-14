@@ -9,7 +9,7 @@ Aplikasi utilitas mouse serba guna (*all-in-one native mouse engine*) yang mengg
 | **Native UI Studio (`OmniMouse Studio`)** | Win32 + GDI+ (`< 3 MB` aktif, `< 1 MB` di tray) | `eframe`/OpenGL | `eframe`/OpenGL |
 | **Low-Level Mouse Hook (`WH_MOUSE_LL`), 24 Profil, Scroll Physics, Core Superpowers & Game Bypass** | **Penuh** | — *(edit & sinkron `OmniMouse.json` saja)* | — *(edit & sinkron `OmniMouse.json` saja)* |
 | **KVM Host (Kendali keluar ke PC target)** | **Penuh** (`NMOVE`/`WHEEL`/klik) | — | — |
-| **KVM Receiver (Menerima kendali masuk via TCP `15100`)** | **Penuh** (`SetCursorPos`/`mouse_event`) | **Penuh** (`CoreGraphics` + Accessibility) | **Penuh** (`xdotool` X11 / `ydotool` Wayland) |
+| **KVM Receiver (Menerima kendali masuk via TCP `15100`)** | **Penuh** (`SendInput` + X1/X2) | **Penuh** (`CoreGraphics` + Accessibility + X1/X2) | **Penuh** (`xdotool`/`ydotool` + X1/X2) |
 | **System Tray & OSD Mengambang** | **Penuh** | — | — |
 
 ---
@@ -101,10 +101,11 @@ Unduh berkas rilis terbaru dari [**GitHub Releases**](https://github.com/rizkyar
 ## Tutorial Penggunaan Fitur (Windows Runtime)
 
 ### 1. Remapping Tombol & 24 Profil Otomatis (`Buttons & Remap`)
-1. Pilih profil aplikasi pada dropdown atau aktifkan **`⚡ Auto-Follow`** agar UI mengikuti jendela aktif.
-2. Atur aksi tiap tombol (`Tap` maupun `Button 4/5 (Long Press)` dengan ambang default `250 ms`), atau pilih **`Custom Keystroke...`** untuk kombinasi tombol sendiri (mis. `Ctrl+Shift+K`, `Ctrl+=`).
+1. Pilih profil aplikasi pada dropdown atau aktifkan **`⚡ Auto-Follow`** agar UI mengikuti jendela aktif. Klik **`Edit`** untuk mengubah nama/target profil (mendukung nama proses seperti `code` maupun pencocokan judul jendela seperti `title:Figma`), **`+ New Profile`** untuk membuat baru, atau **`Reset Defaults`** untuk mengembalikan pengaturan pabrik.
+2. Atur aksi tiap tombol (`Tap` maupun `Button 4/5 (Long Press)` dengan ambang default `250 ms`), atau pilih **`Custom Keystroke...`** untuk kombinasi tombol sendiri (mis. `Ctrl+Shift+K`, `Ctrl+=`) dengan validasi kombinasi otomatis.
 3. Klik **`Apply Changes`** untuk menyimpan ke `OmniMouse.json`.
 - **Catatan Game Bypass:** Jika nama proses masuk daftar `Game Bypass` dan toggle **Automatic Game Bypass** aktif, seluruh remap dan efek dilewati otomatis (`0%` overhead).
+- **Catatan UIPI Windows:** Jika aplikasi fokus berjalan sebagai Administrator sedangkan OmniMouse berjalan sebagai user biasa, sidebar akan menampilkan lencana peringatan **`⚠ Elevated App Focused`** (jalankan OmniMouse *Run as Administrator* agar hook menjangkau jendela tersebut).
 
 ### 2. Core Superpowers (12 Modul + Pengaturan Perilaku)
 
@@ -113,35 +114,38 @@ Unduh berkas rilis terbaru dari [**GitHub Releases**](https://github.com/rizkyar
 | **Smart Button Remapping** | Semua tombol terpetakan | Mengaktifkan profil per-aplikasi dan *dual-action hold* pada `Button 4/5`. |
 | **Kinetic Smooth Scrolling** | Putar roda scroll | Guliran halus ber-inersia (`MagSpeed Free-Spin` aktif saat hentakan cepat); menghemat CPU dengan thread idle 0 wakeup. |
 | **Anywhere Window Drag & Resize** | Tahan `Alt` + Klik Kiri / Kanan | Seret atau ubah ukuran jendela dari titik mana saja (kecuali Taskbar/Desktop). *Resize* dapat diaktifkan/dimatikan terpisah di bagian **General Behavior & Sensitivity**. |
-| **360° Drag Canvas Pan** | Tahan `Button 4` + Geser | Panning 360° (horizontal + vertikal) tanpa menggeser kursor OS; tetap aktif walau Smart Remap mati. |
+| **360° Drag Canvas Pan** | Tahan `Button 4` + Geser (`>= 6 px`) | Panning 360° (horizontal + vertikal) tanpa menggeser kursor OS; tetap aktif walau Smart Remap mati. |
 | **Taskbar Hover Volume** | Scroll di atas Taskbar | Mengatur volume sistem saat kursor berada di taskbar (langkah volume `1x–10x` dapat diatur di tab **Core Superpowers**). |
 | **Title Bar Pin Always-on-Top** | Klik Tengah pada Title Bar (`< 350 ms`) | Mengunci/melepas status *Always on Top* jendela. |
 | **Universal Meeting Mic Mute** | `Shift` + Klik Tengah | Mengirim `WM_APPCOMMAND` mic toggle global disertai toast `MICROPHONE MUTED` / `MICROPHONE LIVE`. |
 | **Multi-Monitor Cursor Teleport** | `Ctrl` + Klik Tengah | Memindahkan kursor ke titik tengah monitor berikutnya. |
 | **3-Device Screen Switcher (KVM)** | Tahan Klik Tengah (`> hold_threshold_ms`, default `260 ms`) | Membuka kapsul OSD **3-Device Switcher**. Putar scroll memilih Target 1–3, lalu lepas tombol. |
-| **Logi AI Action Ring** | Klik 2x cepat `Button 5` | Memunculkan palet cepat (*Summarize Text*, *Polish & Rephrase*, *Instant Translate*, *Explain Code Logic*) lalu menyalin teks terpilih ke clipboard via `Ctrl+C`. |
+| **Logi AI Action Ring** | Klik 2x cepat `Button 5` | Memunculkan palet cepat (*Summarize Text*, *Polish & Rephrase*, *Instant Translate*, *Explain Code Logic*), menyalin teks terpilih via `Ctrl+C`, dan langsung menempelkan awalan prompt sesuai mode yang dipilih ke clipboard. |
 | **Profile Switch Toast Notification** | Pindah antar-aplikasi | Menampilkan toast HUD saat profil otomatis berganti. |
-| **Shake-to-Find Cursor Spotlight** | Goyang mouse cepat kiri-kanan | Menampilkan cincin sorot *click-through* selama `850 ms` di sekitar kursor. |
+| **Shake-to-Find Cursor Spotlight** | Goyang mouse cepat kiri-kanan | Menampilkan cincin sorot *click-through* selama `850 ms` di sekitar kursor (sensitivitas `30–200 px`, default `80 px`). |
 
-Pada kartu **General Behavior & Sensitivity** di tab **Core Superpowers**, Anda juga dapat mengatur **Start with Windows**, **Minimize to System Tray on Close**, **KVM Device Switch Toast**, **Anywhere Window Resize**, **Automatic Game Bypass**, **Side Button Long-Press Hold Threshold (`100–1500 ms`)**, dan **Taskbar Volume Step (`1x–10x`)**.
+Pada kartu **General Behavior & Sensitivity** di tab **Core Superpowers**, Anda juga dapat mengatur **Start with Windows**, **Minimize to System Tray on Close**, **KVM Device Switch Toast**, **Anywhere Window Resize**, **Automatic Game Bypass**, **Side Button Long-Press Hold Threshold (`100–1500 ms`)**, **Taskbar Volume Step (`1x–10x`)**, dan **Shake-to-Find Trigger Threshold (`30–200 px`)**.
 
 ### 3. Scroll Physics (`Scroll Physics`)
 - Aktifkan **Virtual MagSpeed Free-Spin** untuk akselerasi flick cepat (`2.4x`), **Natural Scroll Direction (macOS)** untuk membalik arah scroll vertikal/horizontal tanpa mengubah Registry, dan atur **Momentum Decay (`0.70` – `0.96`)**.
 
 ### 4. Tutorial Setup Cross-Device KVM (`Cross-Device KVM`)
-KVM meneruskan pergerakan kursor (`NMOVE` ternormalisasi lintas resolusi), klik kiri/tengah/kanan, dan roda scroll (input keyboard tidak diteruskan).
-1. Jalankan OmniMouse Studio di kedua/ketiga komputer (secara default mendengarkan di **TCP `15100`** dan **UDP Discovery `15101`**).
-2. Di tab **Cross-Device KVM**, klik **`🔍 Auto-Detect Devices`** — atau isi **Name**, **IP**, dan **Port** Target 2/3 secara manual lalu uji dengan **`⚡ Ping`**.
-3. Klik **`Save Devices Configuration`**.
-4. Tahan **Klik Tengah** (`> 260 ms`) → putar scroll memilih target → lepas tombol untuk memindahkan kendali.
+KVM meneruskan pergerakan kursor (`NMOVE` ternormalisasi lintas resolusi), klik kiri/tengah/kanan/`X1`/`X2`, roda scroll, serta otomatis melepas tombol tertahan saat terputus atau berpindah target (input keyboard tidak diteruskan).
+1. Pastikan toggle **3-Device Screen Switcher (KVM)** aktif di kedua/ketiga komputer (secara default mendengarkan di **TCP `15100`** / port Target 1 dan **UDP Discovery `15101`**).
+2. Untuk keamanan jaringan lokal, isi **KVM Pairing Key (Optional)** yang sama di semua komputer—atau biarkan kosong dan pastikan IP PC pengendali juga terdaftar di slot Target PC penerima.
+3. Di tab **Cross-Device KVM**, klik **`🔍 Auto-Detect Devices`** — atau isi **Name**, **IP**, dan **Port** Target 1–3 secara manual lalu uji dengan **`⚡ Ping`**.
+4. Klik **`Save Devices Configuration`**.
+5. Tahan **Klik Tengah** (`> 260 ms`) → putar scroll memilih target → lepas tombol untuk memindahkan kendali.
 
 **Bluetooth PAN (Tanpa Router Wi-Fi):**
 1. Pasangkan (*pair*) kedua laptop melalui Bluetooth Settings.
 2. Buka `Win + R` → ketik `ncpa.cpl` → klik kanan **Bluetooth Network Connection** → **View Bluetooth Network Devices** → klik kanan perangkat tujuan → **Connect using > Direct connection (PAN)**.
 3. Klik **`🔍 Auto-Detect Devices`** di OmniMouse untuk mendeteksi IP PAN secara otomatis.
 
-### 5. Mode Game Kompetitif (`Game Bypass`)
-Tambahkan nama file `.exe` game (satu per baris, mis. `pointblank.exe`, `valorant.exe`, `cs2.exe`) di tab **Game Bypass** dan klik **`Save Blacklist`**.
+### 5. Mode Game Kompetitif & Custom Cursor Overlay (`Game Bypass`)
+1. Tambahkan nama file `.exe` game (satu per baris, mis. `pointblank.exe`, `valorant.exe`, `cs2.exe`) di tab **Game Bypass** dan klik **`Save Blacklist`**.
+2. Aktifkan **Enable Custom Game Cursor Overlay** untuk merender kursor/reticle transparan (*32-bit layered alpha overlay*, `0%` delay hook) saat mode **Blacklisted Games Only** atau **Always On (All Apps)**. Anda bisa memilih posisi (*Follow Mouse Cursor* / *Center Screen Crosshair*), 8 preset model kursor/reticle, warna kontras tinggi, dan ukuran (`26 px` – `52 px`).
+   *(Catatan: kompatibel untuk mode Borderless Windowed / Windowed game).*
 
 ---
 
@@ -195,7 +199,7 @@ Pipeline CI ([build-and-release.yml](file:///c:/Users/rizky/Documents/Dev/Omnimo
 | `windres failed` / `rc.exe not found` saat kompilasi | Resource compiler MinGW (`windres`) atau Windows SDK `rc.exe` tidak tersedia di `PATH` | Pasang `mingw-w64` (`windres`) atau Windows 10/11 SDK agar ikon & manifest ikut tertanam |
 | Hook / remap tidak berfungsi saat fokus ke jendela Administrator (mis. Task Manager / installer) | Pembatasan UIPI Windows mencegah hook non-elevated menyuntikkan input ke proses elevated | Jalankan `OmniMouse.exe` sebagai Administrator bila ingin hook bekerja di jendela elevated |
 | `⚡ Ping` atau `🔍 Auto-Detect` gagal padahal satu Wi-Fi/LAN | Profil jaringan Windows masih **Public** atau TCP `15100` / UDP `15101` diblokir Firewall | Ubah jaringan ke **Private** dan izinkan port TCP `15100` & UDP `15101` di Windows Defender Firewall |
-| Indikator KVM bertuliskan `● Port 15100 Busy` | Ada instance OmniMouse lain atau proses lain yang memakai TCP port `15100` | Tutup instance ganda lewat System Tray → **Keluar (Quit)** lalu buka kembali OmniMouse Studio |
+| Indikator KVM bertuliskan `● Port 15100 Busy` | Ada instance OmniMouse lain atau proses lain yang memakai TCP port `15100` | Tutup instance ganda lewat System Tray → **Quit** lalu buka kembali OmniMouse Studio |
 | Kontrol kursor KVM tidak bergerak di Linux / macOS | `xdotool` belum terpasang (Linux X11), Wayland membatasi injeksi, atau izin Accessibility macOS belum aktif | Pasang `xdotool`/`ydotool` di Linux, atau centang OmniMouse di *Privacy & Security → Accessibility* di macOS |
 | `release.ps1` menolak berjalan (`Working tree belum bersih` / `Remote 'origin' belum diatur`) | Masih ada perubahan belum di-commit atau remote GitHub belum disambungkan | Jalankan `git status -s`, commit perubahan Anda, dan pastikan `git remote -v` mengarah ke `origin` |
 

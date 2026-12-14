@@ -179,8 +179,8 @@ impl TrayIcon {
             if hmenu.is_null() {
                 return;
             }
-            let show_txt = to_wide("Buka OmniMouse Studio");
-            let quit_txt = to_wide("Keluar (Quit)");
+            let show_txt = to_wide("Open OmniMouse Studio");
+            let quit_txt = to_wide("Quit");
             AppendMenuW(hmenu, MF_STRING, ID_TRAY_SHOW, show_txt.as_ptr());
             AppendMenuW(hmenu, MF_STRING, ID_TRAY_QUIT, quit_txt.as_ptr());
 

@@ -24,6 +24,46 @@ pub const DEVICE_HOLD_MIN_MS: u64 = 150;
 pub const DEVICE_HOLD_MAX_MS: u64 = 600;
 pub const DEVICE_SLOTS: usize = 3;
 
+pub const GAME_CURSOR_MODELS: &[&str] = &[
+    "Classic Arrow",
+    "Precision Cross",
+    "Neon Dot",
+    "Circle Ring",
+    "Cross + Dot",
+    "Tactical Chevron",
+];
+
+pub const GAME_CURSOR_COLORS: &[(&str, u32)] = &[
+    ("Neon Green", 0x30D158),
+    ("Pure White", 0xFFFFFF),
+    ("Electric Blue", 0x0A84FF),
+    ("Cyber Cyan", 0x32ADE6),
+    ("Crimson Red", 0xFF453A),
+    ("Amber Gold", 0xFFD60A),
+];
+
+pub const GAME_CURSOR_SIZES: &[(&str, i32)] = &[
+    ("Small (24px)", 24),
+    ("Medium (34px)", 34),
+    ("Large (46px)", 46),
+];
+
+pub fn game_cursor_color_hex(name: &str) -> u32 {
+    GAME_CURSOR_COLORS
+        .iter()
+        .find(|&&(n, _)| n.eq_ignore_ascii_case(name.trim()))
+        .map(|&(_, hex)| hex)
+        .unwrap_or(0x30D158)
+}
+
+pub fn game_cursor_size_label(size_px: i32) -> &'static str {
+    GAME_CURSOR_SIZES
+        .iter()
+        .min_by_key(|&&(_, px)| (px - size_px).abs())
+        .map(|&(lbl, _)| lbl)
+        .unwrap_or("Medium (34px)")
+}
+
 pub const ACTION_PRESETS: &[&str] = &[
     "** No Change (Passthrough) **",
     "Back (Alt+Left)",
@@ -225,20 +265,28 @@ cfg_struct!(KvmDevice {
 
 cfg_struct!(DeviceSwitcherConfig {
     enabled: bool = true,
-    trigger_button: String = "middle_hold".into(),
     hold_threshold_ms: u64 = 260,
     active_device_index: usize = 0,
+    pairing_key: String = String::new(),
     devices: Vec<KvmDevice> = default_devices(),
 });
 
-cfg_struct!(CanvasPanConfig { enabled: bool = true, trigger: String = "button4_drag".into() });
-cfg_struct!(AnywhereDragConfig { enabled: bool = true, resize_enabled: bool = true, trigger: String = "Alt+LeftClick".into() });
+cfg_struct!(CanvasPanConfig { enabled: bool = true });
+cfg_struct!(AnywhereDragConfig { enabled: bool = true, resize_enabled: bool = true });
 cfg_struct!(TaskbarVolumeConfig { enabled: bool = true, volume_step: u32 = 2 });
 cfg_struct!(PinOnTopConfig { enabled: bool = true });
-cfg_struct!(MicMuteConfig { enabled: bool = true, shortcut: String = "Shift+MiddleClick".into() });
-cfg_struct!(TeleportConfig { enabled: bool = true, shortcut: String = "Ctrl+MiddleClick".into() });
-cfg_struct!(AiRingConfig { enabled: bool = true, trigger: String = "button5_double_click".into() });
-cfg_struct!(ShakeSpotlightConfig { enabled: bool = true });
+cfg_struct!(MicMuteConfig { enabled: bool = true });
+cfg_struct!(TeleportConfig { enabled: bool = true });
+cfg_struct!(AiRingConfig { enabled: bool = true });
+cfg_struct!(ShakeSpotlightConfig { enabled: bool = true, threshold_px: i32 = 80 });
+cfg_struct!(GameCursorConfig {
+    enabled: bool = true,
+    always_on: bool = false,
+    position_mode: String = "follow".into(),
+    model: String = "Classic Arrow".into(),
+    color_name: String = "Neon Green".into(),
+    size_px: i32 = 34,
+});
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -254,6 +302,7 @@ pub struct ModulesConfig {
     pub multi_monitor_teleport: TeleportConfig,
     pub ai_action_ring: AiRingConfig,
     pub shake_spotlight: ShakeSpotlightConfig,
+    pub game_cursor: GameCursorConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -569,6 +618,165 @@ impl AppConfig {
             self.modules.shake_spotlight.enabled,
         ]
     }
+
+    /// Resolves the local KVM TCP listen port from Target 1 (`devices[0].port`), falling back to 15100.
+    pub fn kvm_listen_port(&self) -> u16 {
+        self.modules
+            .device_switcher
+            .devices
+            .first()
+            .map(|d| d.port)
+            .filter(|&p| p > 0)
+            .unwrap_or(15100)
+    }
+
+    /// Returns trimmed non-empty IP/host entries configured in KVM device slots.
+    pub fn kvm_allowed_peers(&self) -> Vec<String> {
+        self.modules
+            .device_switcher
+            .devices
+            .iter()
+            .map(|d| d.ip.trim().to_string())
+            .filter(|ip| !ip.is_empty())
+            .collect()
+    }
+}
+
+const SPECIAL_ACTION_VKS: &[(&str, u8)] = &[
+    ("Volume Up", 0xAF),   // VK_VOLUME_UP
+    ("Volume Down", 0xAE), // VK_VOLUME_DOWN
+    ("Mute Audio", 0xAD),  // VK_VOLUME_MUTE
+    ("Play / Pause", 0xB3),
+    ("Next Track", 0xB0),
+    ("Prev Track", 0xB1),
+];
+
+const KEY_NAME_VKS: &[(&str, u8)] = &[
+    ("ctrl", 0x11),
+    ("control", 0x11),
+    ("shift", 0x10),
+    ("alt", 0x12),
+    ("win", 0x5B),
+    ("super", 0x5B),
+    ("cmd", 0x5B),
+    ("enter", 0x0D),
+    ("return", 0x0D),
+    ("space", 0x20),
+    ("esc", 0x1B),
+    ("escape", 0x1B),
+    ("backspace", 0x08),
+    ("tab", 0x09),
+    ("del", 0x2E),
+    ("delete", 0x2E),
+    ("ins", 0x2D),
+    ("insert", 0x2D),
+    ("home", 0x24),
+    ("end", 0x23),
+    ("pgup", 0x21),
+    ("pageup", 0x21),
+    ("pgdn", 0x22),
+    ("pagedown", 0x22),
+    ("up", 0x26),
+    ("down", 0x28),
+    ("left", 0x25),
+    ("right", 0x27),
+    ("`", 0xC0),
+    ("~", 0xC0),
+    ("capslock", 0x14),
+    ("printscreen", 0x2C),
+    ("prtsc", 0x2C),
+    ("pause", 0x13),
+    ("-", 0xBD),
+    ("minus", 0xBD),
+    ("=", 0xBB),
+    ("equals", 0xBB),
+    ("plus", 0xBB),
+    ("[", 0xDB),
+    ("]", 0xDD),
+    ("\\", 0xDC),
+    (";", 0xBA),
+    ("'", 0xDE),
+    (",", 0xBC),
+    (".", 0xBE),
+    ("/", 0xBF),
+];
+
+#[inline]
+pub const fn is_extended_vk(vk: u8) -> bool {
+    matches!(vk, 0x21..=0x28 | 0x2C | 0x2D | 0x2E | 0x5B)
+}
+
+/// Parses an action preset or custom keystroke label (e.g. `"Undo (Ctrl+Z)"` or `"Ctrl+Shift+K"`) into Windows VK codes.
+pub fn parse_action_vks(action_str: &str) -> Vec<u8> {
+    if !is_active_action(action_str) {
+        return Vec::new();
+    }
+    if let Some(&(_, vk)) = SPECIAL_ACTION_VKS.iter().find(|&&(pat, _)| action_str.contains(pat)) {
+        return vec![vk];
+    }
+
+    let combo = match (action_str.rfind('('), action_str.rfind(')')) {
+        (Some(l), Some(r)) if r > l => &action_str[l + 1..r],
+        _ => action_str,
+    };
+
+    let mut parts: Vec<&str> = Vec::new();
+    let bytes = combo.as_bytes();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'+' {
+            let tok = combo[start..i].trim();
+            if !tok.is_empty() {
+                parts.push(tok);
+                start = i + 1;
+            } else if i + 1 == bytes.len() {
+                parts.push("+");
+                start = i + 1;
+            }
+        }
+        i += 1;
+    }
+    if start < combo.len() {
+        let tail = combo[start..].trim();
+        if !tail.is_empty() {
+            parts.push(tail);
+        }
+    }
+
+    parts
+        .into_iter()
+        .filter_map(|raw| {
+            let p = raw.to_lowercase();
+            if p == "+" {
+                return Some(0xBB);
+            }
+            if let Some(&(_, vk)) = KEY_NAME_VKS.iter().find(|&&(k, _)| k == p) {
+                return Some(vk);
+            }
+            if let Some(n) = p.strip_prefix('f').and_then(|s| s.parse::<u8>().ok()) {
+                if (1..=24).contains(&n) {
+                    return Some(0x6F + n);
+                }
+            }
+            if let Some(n) = p.strip_prefix("num").and_then(|s| s.parse::<u8>().ok()) {
+                if n <= 9 {
+                    return Some(0x60 + n);
+                }
+            }
+            let mut chars = p.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) if c.is_ascii_alphabetic() => Some(c.to_ascii_uppercase() as u8),
+                (Some(c), None) if c.is_ascii_digit() => Some(c as u8),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+pub fn is_valid_custom_keystroke(raw_combo: &str) -> bool {
+    let trimmed = raw_combo.trim();
+    !trimmed.is_empty() && !parse_action_vks(trimmed).is_empty()
 }
 
 pub fn get_config_path() -> PathBuf {
@@ -588,16 +796,15 @@ pub fn get_config_path() -> PathBuf {
                         }
                     }
                 }
-                let writable = candidate.exists()
-                    || fs::OpenOptions::new()
-                        .create(true)
-                        .write(true)
-                        .open(dir.join(".omnimouse_write_probe"))
-                        .map(|_| {
-                            let _ = fs::remove_file(dir.join(".omnimouse_write_probe"));
-                            true
-                        })
-                        .unwrap_or(false);
+                let writable = fs::OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .open(dir.join(".omnimouse_write_probe"))
+                    .map(|_| {
+                        let _ = fs::remove_file(dir.join(".omnimouse_write_probe"));
+                        true
+                    })
+                    .unwrap_or(false);
                 if writable {
                     return candidate;
                 }
@@ -646,6 +853,11 @@ fn load_config_from_path(path: &PathBuf) -> Option<AppConfig> {
         .hold_threshold_ms
         .clamp(DEVICE_HOLD_MIN_MS, DEVICE_HOLD_MAX_MS);
     cfg.modules.taskbar_scroll_volume.volume_step = cfg.modules.taskbar_scroll_volume.volume_step.clamp(1, 10);
+    cfg.modules.shake_spotlight.threshold_px = cfg.modules.shake_spotlight.threshold_px.clamp(30, 200);
+    cfg.modules.game_cursor.size_px = cfg.modules.game_cursor.size_px.clamp(16, 64);
+    if !matches!(cfg.modules.game_cursor.position_mode.as_str(), "follow" | "center") {
+        cfg.modules.game_cursor.position_mode = "follow".into();
+    }
     if cfg.modules.device_switcher.active_device_index >= cfg.modules.device_switcher.devices.len()
     {
         cfg.modules.device_switcher.active_device_index = 0;
@@ -884,14 +1096,25 @@ mod tests {
 
     #[test]
     fn test_partial_json_preserves_struct_defaults() {
-        let cfg: AppConfig = serde_json::from_str(r#"{"general":{},"modules":{"smart_remap":{}}}"#).unwrap();
+        let cfg: AppConfig = serde_json::from_str(
+            r#"{"general":{},"modules":{"smart_remap":{},"universal_mic_mute":{"enabled":false,"shortcut":"Ctrl+M"}}}"#,
+        )
+        .unwrap();
         assert_eq!(cfg.version, "2.0.0");
         assert!(cfg.general.start_with_windows);
         assert!(cfg.modules.smart_remap.enabled);
+        assert!(!cfg.modules.universal_mic_mute.enabled);
         assert_eq!(cfg.modules.smart_remap.hold_threshold_ms, 250);
         assert_eq!(cfg.modules.device_switcher.hold_threshold_ms, 260);
         assert_eq!(cfg.modules.smooth_scroll.inertia_factor, 0.88);
         assert_eq!(cfg.modules.device_switcher.devices[0].port, 15100);
+        assert_eq!(cfg.kvm_listen_port(), 15100);
+        assert!(cfg.modules.game_cursor.enabled);
+        assert!(!cfg.modules.game_cursor.always_on);
+        assert_eq!(cfg.modules.game_cursor.position_mode, "follow");
+        assert_eq!(cfg.modules.game_cursor.model, "Classic Arrow");
+        assert_eq!(game_cursor_color_hex(&cfg.modules.game_cursor.color_name), 0x30D158);
+        assert_eq!(game_cursor_size_label(cfg.modules.game_cursor.size_px), "Medium (34px)");
     }
 
     #[test]
